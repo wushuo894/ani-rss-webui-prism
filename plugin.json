@@ -1,12 +1,12 @@
 {
-  "id": "ani-rss-webui-prism",
+  "id": "${project.artifactId}",
   "name": "Prism WebUI",
   "author": "wushuo894",
   "description": "流媒体剧场与极简指挥台风格的 ANI-RSS 第三方 WebUI 插件，内置今日放送、海报环境光、抽屉详情与 ⌘K 全局命令面板。",
   "owner": "wushuo894",
-  "repo": "ani-rss-webui-prism",
-  "version": "1.0.0",
-  "filename": "ani-rss-webui-prism.jar",
-  "minVersion": "4.0.0",
+  "repo": "${project.artifactId}",
+  "version": "${plugin.version}",
+  "filename": "${project.artifactId}.jar",
+  "minVersion": "${minVersion}",
   "type": "webui"
 }

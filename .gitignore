@@ -1,7 +1,7 @@
+node/
 node_modules/
 dist/
-release/
-.jar-staging/
+target/
 .DS_Store
 *.log
 *.tsbuildinfo
