@@ -13,10 +13,10 @@ import {
 import { toast } from 'sonner'
 import type { AniItem, RssSourceAnime, RssSourceGroup, RssSourceId, RssSubscriptionType } from '@/types/ani'
 import { api, proxyImage } from '@/lib/api'
-import { getRssMatchRules, getSubscribedRssUrls, RSS_SUBSCRIPTION_TYPES, scopeRssMatchRules } from '@/lib/rss'
+import { getSubscribedRssUrls, RSS_SUBSCRIPTION_TYPES, scopeRssMatchRules } from '@/lib/rss'
 import { AddAniDialog } from '@/components/AddAniDialog'
 import { BatchAddAniDialog, type BatchQueueGroup } from '@/components/BatchAddAniDialog'
-import { RssMatchSelect } from '@/components/RssMatchSelect'
+import { RssMatchDialog } from '@/components/RssMatchDialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -42,6 +42,12 @@ interface QueuedSub {
   title: string
   type: RssSubscriptionType
   match: string[]
+}
+
+interface PendingGroupMatch {
+  group: RssSourceGroup
+  entry: Omit<QueuedSub, 'match'>
+  action: 'queue' | 'subscribe'
 }
 
 interface SpecBadge {
@@ -124,7 +130,7 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
   const [selectedAnime, setSelectedAnime] = useState<RssSourceAnime | null>(null)
   const [groups, setGroups] = useState<RssSourceGroup[]>([])
   const [groupsLoading, setGroupsLoading] = useState(false)
-  const [matchChoices, setMatchChoices] = useState<Record<string, number>>({})
+  const [pendingMatch, setPendingMatch] = useState<PendingGroupMatch | null>(null)
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set())
   const [addingRss, setAddingRss] = useState('')
   const [subscribedRss, setSubscribedRss] = useState<Set<string>>(new Set())
@@ -170,13 +176,6 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
     }
   }
 
-  /** 保留批量队列里的选择，切换字幕组条件时同步更新待解析数据。 */
-  const updateMatchChoice = (group: RssSourceGroup, choice: number) => {
-    setMatchChoices((prev) => ({ ...prev, [group.rss]: choice }))
-    const match = getRssMatchRules(group, choice)
-    setQueue((prev) => prev.map((item) => item.rss === group.rss ? { ...item, match } : item))
-  }
-
   const toggleExpand = (key: string) => {
     setExpandedGroups((prev) => {
       const next = new Set(prev)
@@ -186,45 +185,54 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
     })
   }
 
-  const toggleQueue = (group: RssSourceGroup) => {
-    if (!selectedAnime || !group.rss) return
-    setQueue((prev) => {
-      const exists = prev.some((q) => q.rss === group.rss)
-      if (exists) return prev.filter((q) => q.rss !== group.rss)
-      return [
-        ...prev,
-        {
-          animeKey: group.animeKey || selectedAnime.bgmId || selectedAnime.bgmUrl || selectedAnime.id,
-          rss: group.rss,
-          bgmUrl: resolveGroupBgmUrl(group, selectedAnime),
-          subgroup: group.name || '未知字幕组',
-          title: selectedAnime.title,
-          type: data?.rssType || RSS_SUBSCRIPTION_TYPES[source],
-          match: getRssMatchRules(group, matchChoices[group.rss] ?? -1),
-        },
-      ]
+  /** 记录用户点选的字幕组，确认匹配方式前不改队列或发起解析。 */
+  const openGroupMatch = (group: RssSourceGroup, action: PendingGroupMatch['action']) => {
+    if (!selectedAnime || !group.rss?.trim() || subscribedRss.has(group.rss)) return
+    setPendingMatch({
+      group,
+      action,
+      entry: {
+        animeKey: group.animeKey || selectedAnime.bgmId || selectedAnime.bgmUrl || selectedAnime.id,
+        rss: group.rss,
+        bgmUrl: resolveGroupBgmUrl(group, selectedAnime),
+        subgroup: group.name || '未知字幕组',
+        title: selectedAnime.title,
+        type: data?.rssType || RSS_SUBSCRIPTION_TYPES[source],
+      },
     })
   }
 
   /** 解析元数据后回填匹配条件，解析接口只接收订阅来源等字段。 */
-  const subscribeGroup = async (group: RssSourceGroup) => {
-    if (!selectedAnime || !group.rss) return
-    setAddingRss(group.rss)
+  const subscribeGroup = async (entry: QueuedSub) => {
+    setAddingRss(entry.rss)
     try {
       const parsed = await api.rssToAni({
-        url: group.rss,
-        bgmUrl: resolveGroupBgmUrl(group, selectedAnime),
-        subgroup: group.name,
-        type: data?.rssType || RSS_SUBSCRIPTION_TYPES[source],
+        url: entry.rss,
+        bgmUrl: entry.bgmUrl,
+        subgroup: entry.subgroup,
+        type: entry.type,
       })
       if (parsed.data) {
-        const rules = getRssMatchRules(group, matchChoices[group.rss] ?? -1)
-        const match = scopeRssMatchRules(parsed.data.subgroup || group.name, rules)
+        const match = scopeRssMatchRules(parsed.data.subgroup || entry.subgroup, entry.match)
         setPreviewAni({ ...parsed.data, match: [...(parsed.data.match || []), ...match] })
       }
     } finally {
       setAddingRss('')
     }
+  }
+
+  /** 只应用确认的匹配方式，修改已勾选字幕组时保留队列顺序。 */
+  const confirmGroupMatch = (match: string[]) => {
+    if (!pendingMatch) return
+    const entry = { ...pendingMatch.entry, match }
+    setPendingMatch(null)
+    if (pendingMatch.action === 'subscribe') {
+      void subscribeGroup(entry)
+      return
+    }
+    setQueue((prev) => prev.some((item) => item.rss === entry.rss)
+      ? prev.map((item) => item.rss === entry.rss ? entry : item)
+      : [...prev, entry])
   }
 
   const openBatchPreview = () => {
@@ -500,8 +508,12 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
                         <div className="pt-0.5">
                           <Checkbox
                             checked={inQueue}
-                            disabled={done}
-                            onCheckedChange={() => toggleQueue(g)}
+                            disabled={done || !g.rss?.trim()}
+                            aria-label={`勾选${g.name || '该字幕组'}`}
+                            onCheckedChange={(checked) => {
+                              if (checked === true) openGroupMatch(g, 'queue')
+                              else setQueue((prev) => prev.filter((item) => item.rss !== g.rss))
+                            }}
                           />
                         </div>
                         <div className="min-w-0 flex-1">
@@ -537,8 +549,14 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
                               </button>
                             )}
                           </div>
-                          {!done && (
-                            <RssMatchSelect group={g} value={matchChoices[g.rss] ?? -1} onChange={(choice) => updateMatchChoice(g, choice)} />
+                          {inQueue && !done && (
+                            <button
+                              type="button"
+                              onClick={() => openGroupMatch(g, 'queue')}
+                              className="mt-1.5 cursor-pointer text-xs text-indigo-400 hover:underline"
+                            >
+                              修改匹配方式
+                            </button>
                           )}
                         </div>
                       </div>
@@ -551,8 +569,8 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
                       ) : (
                         <button
                           type="button"
-                          disabled={Boolean(addingRss)}
-                          onClick={() => subscribeGroup(g)}
+                          disabled={Boolean(addingRss) || !g.rss?.trim()}
+                          onClick={() => openGroupMatch(g, 'subscribe')}
                           className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-indigo-500 px-3 text-xs font-medium text-white transition hover:bg-indigo-400 disabled:opacity-50"
                         >
                           {addingRss === g.rss ? (
@@ -589,6 +607,15 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
               })
             )}
           </div>
+          {pendingMatch && (
+            <RssMatchDialog
+              group={pendingMatch.group}
+              initialRules={queue.find((item) => item.rss === pendingMatch.entry.rss)?.match}
+              confirmLabel={pendingMatch.action === 'queue' ? '确认匹配方式' : '下一步'}
+              onCancel={() => setPendingMatch(null)}
+              onConfirm={confirmGroupMatch}
+            />
+          )}
         </DialogContent>
       </Dialog>
 
