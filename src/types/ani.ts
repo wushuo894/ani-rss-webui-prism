@@ -317,6 +317,7 @@ export interface DownloadPluginMeta {
   version?: string
   params?: {
     fields?: PluginParamField[]
+    template?: boolean
   }
 }
 

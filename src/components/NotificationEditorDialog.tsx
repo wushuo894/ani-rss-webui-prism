@@ -164,6 +164,8 @@ export function NotificationEditorDialog({
 
   const type = String(draft.notificationType || 'MAIL')
   const selectedPlugin = plugins.find((p) => p.id === draft.pluginName) || null
+  // Plex 等动作型插件可在清单中关闭独立通知模板，保留草稿中已有的模板值。
+  const showTemplate = type !== 'PLUGIN' || selectedPlugin?.params?.template !== false
   const statusList = Array.isArray(draft.statusList) ? (draft.statusList as string[]) : []
 
   const handleFetchTgChats = async () => {
@@ -943,18 +945,19 @@ export function NotificationEditorDialog({
             )}
           </div>
 
-          {/* 独立通知模板 */}
-          <div>
-            <label className="mb-1 block text-xs text-[var(--prism-muted)]">
-              独立通知模板（留空则继承全局通知模板）
-            </label>
-            <Textarea
-              rows={3}
-              value={String(draft.notificationTemplate || '')}
-              onChange={(e) => setField('notificationTemplate', e.target.value)}
-              placeholder="留空默认使用全局模板"
-            />
-          </div>
+          {showTemplate && (
+            <div>
+              <label className="mb-1 block text-xs text-[var(--prism-muted)]">
+                独立通知模板（留空则继承全局通知模板）
+              </label>
+              <Textarea
+                rows={3}
+                value={String(draft.notificationTemplate || '')}
+                onChange={(e) => setField('notificationTemplate', e.target.value)}
+                placeholder="留空默认使用全局模板"
+              />
+            </div>
+          )}
         </div>
 
         <DialogFooter className="justify-between">
