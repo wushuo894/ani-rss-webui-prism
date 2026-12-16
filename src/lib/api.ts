@@ -193,7 +193,11 @@ export const api = {
   refreshAll: () => request<void>('api/refreshAll', 'POST'),
   refreshAni: (ani: AniItem) => request<void>('api/refreshAni', 'POST', ani),
   refreshCover: (ani: AniItem) => request<string>('api/refreshCover', 'POST', ani),
-  getThemoviedbName: (ani: AniItem) => request<AniItem>('api/getThemoviedbName', 'POST', ani),
+  getThemoviedbName: (dto: { title?: string; ova?: boolean; tmdbId?: string }) =>
+    request<{
+      tmdb?: { id?: string; name?: string; date?: string; tmdbGroupId?: string }
+      themoviedbName?: string
+    }>('api/getThemoviedbName', 'POST', dto),
   getThemoviedbGroup: (ani: AniItem) => request<TmdbGroupItem[]>('api/getThemoviedbGroup', 'POST', ani),
   getBgmTitle: (ani: AniItem) => request<string>('api/getBgmTitle', 'POST', ani),
   previewAni: (ani: AniItem) => request<PreviewAniResponse | PreviewAniItem[]>('api/previewAni', 'POST', ani),
@@ -204,7 +208,7 @@ export const api = {
     ),
   rate: (ani: Partial<AniItem>) => request<number>('api/rate', 'POST', ani),
   setRate: (ani: Partial<AniItem>) => request<number>('api/setRate', 'POST', ani),
-  meBgm: (cfg: AppConfig) => request<BgmMeInfo>('api/meBgm', 'POST', cfg, { silent: true }),
+  meBgm: () => request<BgmMeInfo>('api/meBgm', 'POST', undefined, { silent: true }),
   uploadFile: async (file: File) => {
     const token = getAuthToken()
     const formData = new FormData()
@@ -260,7 +264,15 @@ export const api = {
 
   // 配置与插件与日志
   config: () => request<AppConfig>('api/config', 'POST'),
-  setConfig: (cfg: AppConfig) => request<void>('api/setConfig', 'POST', cfg),
+  setConfig: (cfg: AppConfig) => {
+    // 若修改了管理员密码，需先做 MD5 加密再提交，与后端登录校验一致
+    const payload = structuredClone(cfg)
+    const rawPassword = payload.login?.password?.trim()
+    if (payload.login) {
+      payload.login.password = rawPassword ? md5(rawPassword) : ''
+    }
+    return request<void>('api/setConfig', 'POST', payload)
+  },
   downloadTools: () => request<string[]>('api/downloadTools', 'POST'),
   downloadPlugins: () => request<DownloadPluginMeta[]>('api/downloadPlugins', 'POST'),
   downloadLoginTest: (cfg: AppConfig) => request<void>('api/downloadLoginTest', 'POST', cfg),

@@ -347,6 +347,12 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     setSavingCfg(true)
     try {
       await api.setConfig(cfg)
+      // 保存后清空界面上的新密码输入，避免再次保存时重复提交密码变更
+      if (cfg.login?.password) {
+        setCfg((prev) =>
+          prev && prev.login ? { ...prev, login: { ...prev.login, password: '' } } : prev,
+        )
+      }
       toast.success('设置已保存')
       queryClient.invalidateQueries({ queryKey: ['config'] })
     } finally {
@@ -387,13 +393,12 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   }
 
   const handleCheckBgmMe = async () => {
-    if (!cfg) return
     setBgmMeOpen(true)
     setBgmMeLoading(true)
     setBgmMe(null)
     setBgmMeError('')
     try {
-      const res = await api.meBgm(cfg)
+      const res = await api.meBgm()
       setBgmMe(res.data || null)
     } catch (e) {
       setBgmMeError(e instanceof Error ? e.message : '获取 Bangumi 授权状态失败')

@@ -36,6 +36,7 @@ export interface AniDraft {
   themoviedbName: string
   tmdbId: string
   tmdbGroupId: string
+  tmdbRaw?: AniItem['tmdb']
   url: string
   season: number
   offset: number
@@ -69,7 +70,28 @@ export interface AniDraft {
   standbyRssList: StandbyRssItem[]
 }
 
+function parseReleaseDateParts(ani: AniItem): { year: number; month: number; date: number } {
+  const raw = ani.releaseDate
+  if (typeof raw === 'string' && raw.trim()) {
+    const m = raw.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
+    if (m) {
+      return { year: Number(m[1]), month: Number(m[2]), date: Number(m[3]) }
+    }
+  } else if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const d = new Date(raw)
+    if (!Number.isNaN(d.getTime())) {
+      return { year: d.getFullYear(), month: d.getMonth() + 1, date: d.getDate() }
+    }
+  }
+  return {
+    year: ani.year ?? new Date().getFullYear(),
+    month: ani.month ?? 1,
+    date: ani.date ?? 1,
+  }
+}
+
 export function buildAniDraft(ani: AniItem): AniDraft {
+  const { year, month, date } = parseReleaseDateParts(ani)
   return {
     title: ani.title || '',
     subgroup: ani.subgroup || '',
@@ -77,13 +99,14 @@ export function buildAniDraft(ani: AniItem): AniDraft {
     themoviedbName: ani.themoviedbName || '',
     tmdbId: ani.tmdb?.id ? String(ani.tmdb.id) : '',
     tmdbGroupId: ani.tmdb?.tmdbGroupId || '',
+    tmdbRaw: ani.tmdb ? { ...ani.tmdb } : undefined,
     url: ani.url || '',
     season: ani.season ?? 1,
     offset: ani.offset ?? 0,
     totalEpisodeNumber: ani.totalEpisodeNumber ?? 0,
-    year: ani.year ?? new Date().getFullYear(),
-    month: ani.month ?? 1,
-    date: ani.date ?? 1,
+    year,
+    month,
+    date,
     ova: Boolean(ani.ova),
     globalExclude: ani.globalExclude !== false,
     match: [...(ani.match || [])],
@@ -97,7 +120,7 @@ export function buildAniDraft(ani: AniItem): AniDraft {
     customRenameTemplate: ani.customRenameTemplate || '',
     customEpisode: Boolean(ani.customEpisode),
     customEpisodeStr: ani.customEpisodeStr || '',
-    customEpisodeGroupIndex: ani.customEpisodeGroupIndex ?? 1,
+    customEpisodeGroupIndex: ani.customEpisodeGroupIndex ?? 0,
     customTagsEnable: Boolean(ani.customTagsEnable),
     customTags: [...(ani.customTags || [])],
     customCompleted: Boolean(ani.customCompleted),
@@ -124,7 +147,17 @@ export function applyAniDraft(ani: AniItem, draft: AniDraft): AniItem {
     .filter((n) => !Number.isNaN(n))
 
   const pad = (n: number) => String(Math.max(1, n)).padStart(2, '0')
-  const releaseDate = `${draft.year}-${pad(draft.month)}-${pad(draft.date)} 00:00:00`
+  const releaseDate = `${draft.year}-${pad(draft.month)}-${pad(draft.date)}`
+
+  const baseTmdb = draft.tmdbRaw || ani.tmdb
+  const nextTmdb = draft.tmdbId.trim()
+    ? {
+        ...(baseTmdb || {}),
+        id: draft.tmdbId.trim(),
+        name: draft.themoviedbName.trim() || baseTmdb?.name || '',
+        tmdbGroupId: draft.tmdbGroupId.trim(),
+      }
+    : baseTmdb
 
   return {
     ...ani,
@@ -132,21 +165,11 @@ export function applyAniDraft(ani: AniItem, draft: AniDraft): AniItem {
     subgroup: draft.subgroup.trim(),
     bgmUrl: draft.bgmUrl.trim(),
     themoviedbName: draft.themoviedbName.trim(),
-    tmdb: draft.tmdbId.trim()
-      ? {
-          ...(ani.tmdb || {}),
-          id: draft.tmdbId.trim(),
-          name: draft.themoviedbName.trim() || ani.tmdb?.name || '',
-          tmdbGroupId: draft.tmdbGroupId.trim(),
-        }
-      : ani.tmdb,
+    tmdb: nextTmdb,
     url: draft.url.trim(),
     season: draft.season,
     offset: draft.offset,
     totalEpisodeNumber: draft.totalEpisodeNumber,
-    year: draft.year,
-    month: draft.month,
-    date: draft.date,
     releaseDate,
     ova: draft.ova,
     globalExclude: draft.globalExclude,
@@ -241,12 +264,16 @@ export function AniFormEditor({
   const handleSyncTmdb = async () => {
     setBusy('tmdb')
     try {
-      const res = await api.getThemoviedbName(applyAniDraft(baseAni, draft))
+      const res = await api.getThemoviedbName({
+        title: draft.title.trim() || baseAni.title,
+        ova: draft.ova,
+      })
       if (res.data) {
         updateDraft({
           themoviedbName: res.data.themoviedbName || draft.themoviedbName,
           title: res.data.themoviedbName || draft.title,
           tmdbId: res.data.tmdb?.id ? String(res.data.tmdb.id) : draft.tmdbId,
+          tmdbRaw: res.data.tmdb ? { ...res.data.tmdb } : draft.tmdbRaw,
         })
         toast.success(`已获取 TMDB 标题：${res.data.themoviedbName || res.data.tmdb?.name || ''}`)
       }
@@ -270,12 +297,15 @@ export function AniFormEditor({
     }
     setTmdbMatching(true)
     try {
-      const targetAni = applyAniDraft(baseAni, { ...draft, tmdbId: parsedTmdbIdInput })
-      const res = await api.getThemoviedbName(targetAni)
+      const res = await api.getThemoviedbName({
+        tmdbId: parsedTmdbIdInput,
+        ova: draft.ova,
+      })
       if (res.data) {
         updateDraft({
           tmdbId: res.data.tmdb?.id ? String(res.data.tmdb.id) : parsedTmdbIdInput,
           themoviedbName: res.data.themoviedbName || res.data.tmdb?.name || draft.themoviedbName,
+          tmdbRaw: res.data.tmdb ? { ...res.data.tmdb } : draft.tmdbRaw,
           tmdbGroupId: '',
         })
         toast.success(`已关联 TMDB #${parsedTmdbIdInput}`)

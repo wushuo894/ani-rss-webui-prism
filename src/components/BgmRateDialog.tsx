@@ -71,7 +71,7 @@ export function BgmRateDialog({ open, ani, onClose, onRated }: BgmRateDialogProp
   const handleClear = async () => {
     setSaving(true)
     try {
-      const res = await api.rate({ ...ani, score: 0 })
+      const res = await api.setRate({ ...ani, score: 0 })
       setScore(Number(res.data) || 0)
       toast.success('已清空评分')
       onRated?.()

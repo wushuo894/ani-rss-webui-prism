@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Download, RefreshCw } from 'lucide-react'
 import type { TorrentInfo } from '@/types/ani'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 interface DownloadsPageProps {
   torrents: TorrentInfo[]
@@ -9,54 +12,70 @@ interface DownloadsPageProps {
 }
 
 const STATE_LABEL: Record<string, string> = {
+  unknown: '未知状态',
   downloading: '下载中',
   forcedDL: '强制下载',
+  forcedMetaDL: '强制获取元数据',
   metaDL: '获取元数据',
-  stalledDL: '等待做种',
-  queuedDL: '队列中',
+  stalledDL: '下载停滞',
+  queuedDL: '等待下载',
   uploading: '做种中',
   forcedUP: '强制做种',
   stalledUP: '做种等待',
+  queuedUP: '等待做种',
   stoppedUP: '已完成',
-  pausedUP: '已暂停',
+  pausedUP: '已完成（暂停）',
+  stoppedDL: '已暂停',
   pausedDL: '已暂停',
   checkingDL: '校验中',
   checkingUP: '校验中',
+  checkingResumeData: '恢复校验',
   moving: '移动中',
+  missingFiles: '文件缺失',
+  allocating: '分配空间',
   error: '异常',
 }
 
-function getTone(state: string): 'indigo' | 'emerald' | 'amber' | 'rose' {
-  if (['uploading', 'forcedUP', 'stalledUP', 'stoppedUP'].includes(state)) return 'emerald'
-  if (['downloading', 'forcedDL', 'metaDL'].includes(state)) return 'indigo'
-  if (['error', 'missingFiles'].includes(state)) return 'rose'
-  return 'amber'
+function getTone(state: string): 'primary' | 'success' | 'warning' | 'danger' {
+  if (['uploading', 'forcedUP', 'stalledUP', 'stoppedUP', 'pausedUP', 'queuedUP'].includes(state)) {
+    return 'success'
+  }
+  if (['downloading', 'forcedDL', 'metaDL', 'forcedMetaDL'].includes(state)) {
+    return 'primary'
+  }
+  if (['error', 'missingFiles'].includes(state)) {
+    return 'danger'
+  }
+  return 'warning'
+}
+
+function formatBytes(bytes?: number): string {
+  if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes < 0) return '0 B'
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
+  let val = bytes
+  let idx = 0
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024
+    idx++
+  }
+  return `${val >= 100 || idx === 0 ? val.toFixed(0) : val.toFixed(2)} ${units[idx]}`
 }
 
 export function DownloadsPage({ torrents, loading, onRefresh }: DownloadsPageProps) {
   const [filter, setFilter] = useState<'all' | 'downloading' | 'completed'>('all')
 
+  const isCompleted = (t: TorrentInfo) =>
+    ['uploading', 'forcedUP', 'stalledUP', 'stoppedUP', 'pausedUP', 'queuedUP'].includes(t.state)
+
   const stats = useMemo(() => {
-    const downloading = torrents.filter((t) =>
-      ['downloading', 'forcedDL', 'metaDL', 'stalledDL', 'queuedDL'].includes(t.state),
-    ).length
-    const completed = torrents.filter((t) =>
-      ['uploading', 'forcedUP', 'stalledUP', 'stoppedUP', 'pausedUP'].includes(t.state),
-    ).length
+    const completed = torrents.filter(isCompleted).length
+    const downloading = torrents.length - completed
     return { total: torrents.length, downloading, completed }
   }, [torrents])
 
   const filtered = useMemo(() => {
-    if (filter === 'downloading') {
-      return torrents.filter((t) =>
-        ['downloading', 'forcedDL', 'metaDL', 'stalledDL', 'queuedDL'].includes(t.state),
-      )
-    }
-    if (filter === 'completed') {
-      return torrents.filter((t) =>
-        ['uploading', 'forcedUP', 'stalledUP', 'stoppedUP', 'pausedUP'].includes(t.state),
-      )
-    }
+    if (filter === 'downloading') return torrents.filter((t) => !isCompleted(t))
+    if (filter === 'completed') return torrents.filter(isCompleted)
     return torrents
   }, [torrents, filter])
 
@@ -69,7 +88,7 @@ export function DownloadsPage({ torrents, loading, onRefresh }: DownloadsPagePro
           <div className="mt-1 font-mono text-2xl font-semibold tabular-nums">{stats.total}</div>
         </div>
         <div className="rounded-2xl border border-[var(--prism-border)] bg-[var(--prism-surface)] p-4">
-          <div className="text-xs text-[var(--prism-muted)]">活跃下载</div>
+          <div className="text-xs text-[var(--prism-muted)]">进行中</div>
           <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-indigo-400">
             {stats.downloading}
           </div>
@@ -84,37 +103,18 @@ export function DownloadsPage({ torrents, loading, onRefresh }: DownloadsPagePro
 
       {/* 筛选栏 */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface)] p-1 text-xs">
-          {(
-            [
-              { id: 'all', label: '全部' },
-              { id: 'downloading', label: '下载中' },
-              { id: 'completed', label: '已完成' },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setFilter(item.id)}
-              className={`cursor-pointer rounded-lg px-3 py-1 font-medium transition ${
-                filter === item.id
-                  ? 'bg-[var(--prism-surface-2)] text-[var(--prism-text)]'
-                  : 'text-[var(--prism-muted)] hover:text-[var(--prism-text)]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <Tabs value={filter} onValueChange={(v) => setFilter(v as 'all' | 'downloading' | 'completed')}>
+          <TabsList className="bg-[var(--prism-surface)]">
+            <TabsTrigger value="all">全部 ({stats.total})</TabsTrigger>
+            <TabsTrigger value="downloading">下载中 ({stats.downloading})</TabsTrigger>
+            <TabsTrigger value="completed">已完成 ({stats.completed})</TabsTrigger>
+          </TabsList>
+        </Tabs>
 
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface)] px-3 text-xs text-[var(--prism-muted)] transition hover:text-[var(--prism-text)]"
-        >
+        <Button variant="outline" size="sm" onClick={onRefresh}>
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           刷新
-        </button>
+        </Button>
       </div>
 
       {/* 任务列表 */}
@@ -126,24 +126,16 @@ export function DownloadsPage({ torrents, loading, onRefresh }: DownloadsPagePro
       ) : (
         <div className="space-y-2.5">
           {filtered.map((item) => {
-            const pct = Math.max(0, Math.min(100, Math.round(item.progress || 0)))
+            const pct = Math.max(0, Math.min(100, Math.round(Number(item.progress) || 0)))
             const tone = getTone(item.state)
             const toneBar =
-              tone === 'emerald'
+              tone === 'success'
                 ? 'bg-emerald-500'
-                : tone === 'indigo'
+                : tone === 'primary'
                   ? 'bg-indigo-500'
-                  : tone === 'rose'
+                  : tone === 'danger'
                     ? 'bg-rose-500'
                     : 'bg-amber-500'
-            const tonePill =
-              tone === 'emerald'
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : tone === 'indigo'
-                  ? 'bg-indigo-500/15 text-indigo-400'
-                  : tone === 'rose'
-                    ? 'bg-rose-500/15 text-rose-400'
-                    : 'bg-amber-500/15 text-amber-400'
 
             return (
               <div
@@ -151,26 +143,44 @@ export function DownloadsPage({ torrents, loading, onRefresh }: DownloadsPagePro
                 className="rounded-2xl border border-[var(--prism-border)] bg-[var(--prism-surface)] p-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1 text-sm font-medium leading-snug">{item.name}</div>
-                  <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${tonePill}`}>
+                  <div className="min-w-0 flex-1 text-sm font-medium leading-snug break-all">
+                    {item.name}
+                  </div>
+                  <Badge variant={tone} className="rounded-full px-2.5 py-0.5 text-[11px]">
                     {STATE_LABEL[item.state] || item.state || '未知'}
-                  </span>
+                  </Badge>
                 </div>
 
                 <div className="mt-3 flex items-center gap-3">
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--prism-surface-2)]">
-                    <div className={`h-full rounded-full transition-all ${toneBar}`} style={{ width: `${pct}%` }} />
+                    <div
+                      className={`h-full rounded-full transition-all ${toneBar}`}
+                      style={{ width: `${pct}%` }}
+                    />
                   </div>
                   <span className="w-11 text-right font-mono text-xs font-medium tabular-nums">
                     {pct}%
                   </span>
                 </div>
 
-                <div className="mt-2 flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums text-[var(--prism-muted)]">
-                  {item.sizeStr && <span>大小 {item.sizeStr}</span>}
-                  {item.dlspeed && <span>↓ {item.dlspeed}</span>}
-                  {item.upspeed && <span>↑ {item.upspeed}</span>}
-                  {item.eta && <span>剩余 {item.eta}</span>}
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {item.category && <Badge variant="primary">{item.category}</Badge>}
+                    {(item.tagList || []).map((tag) => (
+                      <Badge key={tag} variant="muted">
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                  <div className="font-mono text-[11px] tabular-nums text-[var(--prism-muted)]">
+                    {item.size ? (
+                      <>
+                        {formatBytes(item.completed)} / {formatBytes(item.size)}
+                      </>
+                    ) : item.formatSize ? (
+                      <span>{item.formatSize}</span>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             )

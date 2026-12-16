@@ -421,10 +421,10 @@ export function NotificationEditorDialog({
                   )}
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-[var(--prism-muted)]">Topic ID（可选）</label>
+                  <label className="mb-1 block text-xs text-[var(--prism-muted)]">话题 ID（-1 为不使用）</label>
                   <NumberInput
-                    min={0}
-                    value={Number(draft.telegramTopicId ?? 0)}
+                    min={-1}
+                    value={Number(draft.telegramTopicId ?? -1)}
                     onChange={(v) => setField('telegramTopicId', v)}
                   />
                 </div>
@@ -856,9 +856,17 @@ export function NotificationEditorDialog({
                 {selectedPlugin?.params?.fields && selectedPlugin.params.fields.length > 0 && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {selectedPlugin.params.fields.map((field) => {
-                      const val = draft.pluginParams?.[field.key] ?? field.defaultValue ?? ''
+                      const fallback = field.default !== undefined ? field.default : field.defaultValue
+                      const val = draft.pluginParams?.[field.key] ?? fallback ?? ''
                       return (
-                        <div key={field.key} className={field.type === 'text' ? 'sm:col-span-2' : ''}>
+                        <div
+                          key={field.key}
+                          className={
+                            field.type === 'text' || field.type === 'textarea' || field.span === 2
+                              ? 'sm:col-span-2'
+                              : ''
+                          }
+                        >
                           <label className="mb-1 block text-xs text-[var(--prism-muted)]">
                             {field.label}
                             {field.required ? ' *' : ''}
@@ -877,9 +885,44 @@ export function NotificationEditorDialog({
                             />
                           ) : field.type === 'number' ? (
                             <NumberInput
+                              min={field.min}
+                              max={field.max}
                               value={Number(val) || 0}
                               onChange={(v) => setPluginParam(field.key, v)}
                             />
+                          ) : field.type === 'textarea' ? (
+                            <Textarea
+                              rows={3}
+                              value={String(val)}
+                              placeholder={field.placeholder}
+                              onChange={(e) => setPluginParam(field.key, e.target.value)}
+                              className="font-mono text-xs"
+                            />
+                          ) : field.type === 'select' && field.options?.length ? (
+                            <Select
+                              value={String(val)}
+                              onValueChange={(v) => setPluginParam(field.key, v)}
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder={field.placeholder || '请选择'} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {field.options.map((opt) => {
+                                  const o =
+                                    typeof opt === 'string'
+                                      ? { value: opt, label: opt }
+                                      : {
+                                          value: String(opt.value),
+                                          label: opt.label ?? String(opt.value),
+                                        }
+                                  return (
+                                    <SelectItem key={o.value} value={o.value}>
+                                      {o.label}
+                                    </SelectItem>
+                                  )
+                                })}
+                              </SelectContent>
+                            </Select>
                           ) : (
                             <Input
                               value={String(val)}

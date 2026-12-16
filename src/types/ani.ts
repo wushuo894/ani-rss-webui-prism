@@ -146,13 +146,13 @@ export interface TorrentInfo {
   hash?: string
   name: string
   state: string
+  category?: string
+  tagList?: string[]
+  completed?: number
+  size?: number
   progress: number
-  sizeStr?: string
-  dlspeed?: string
-  upspeed?: string
-  eta?: string
-  downloadDir?: string
-  tags?: string[]
+  formatSize?: string
+  savePath?: string
   [key: string]: unknown
 }
 
