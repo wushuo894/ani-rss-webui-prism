@@ -44,7 +44,8 @@ import { getInvalidRssRule } from '@/lib/rss'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader } from '@/components/ui/dialog'
+import pkg from '../../package.json'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -315,11 +316,17 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   const [logKeyword, setLogKeyword] = useState('')
 
   // 关于与 JVM
-  const { data: aboutInfo } = useQuery({
+  const {
+    data: aboutInfo,
+    isFetching: aboutFetching,
+    refetch: refetchAbout,
+  } = useQuery({
     queryKey: ['about'],
     queryFn: async () => (await api.about()).data,
     enabled: section === 'about',
   })
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
+  const [serviceConfirm, setServiceConfirm] = useState<'restart' | 'shutdown' | null>(null)
   const {
     data: jvmInfo,
     isFetching: jvmFetching,
@@ -574,6 +581,12 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   const handleRestart = async (update = false) => {
     if (serviceAction) return
     setServiceAction(true)
+    if (update) {
+      setUpdateDialogOpen(false)
+      setRestartingMsg('正在下载并安装更新，请稍候…')
+    } else {
+      setRestartingMsg('正在发送重启指令…')
+    }
     try {
       await restartAndWait(setRestartingMsg, update ? async () => {
         const result = await api.updateApp()
@@ -583,9 +596,25 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
         }
         return true
       } : undefined)
+    } catch {
+      // 错误提示由 api 层统一弹出
     } finally {
       setRestartingMsg('')
       setServiceAction(false)
+    }
+  }
+
+  const handleShutdown = async () => {
+    if (serviceAction) return
+    setServiceAction(true)
+    try {
+      await api.stop(1)
+      toast.warning('已发送关闭指令，服务将在 3 秒后停止')
+    } catch {
+      // 错误提示由 api 层统一弹出
+    } finally {
+      setServiceAction(false)
+      setServiceConfirm(null)
     }
   }
 
@@ -1801,7 +1830,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                 </div>
                 <div className="rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/60 p-3.5">
                   <div className="text-[11px] text-[var(--prism-muted)]">当前界面插件</div>
-                  <div className="mt-1 font-mono text-base font-semibold">Prism v1.0.0</div>
+                  <div className="mt-1 font-mono text-base font-semibold">Prism v{pkg.version}</div>
                   <div className="mt-0.5 text-[10px] text-[var(--prism-muted)]">
                     React 19 + Radix UI
                   </div>
@@ -1850,51 +1879,200 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
 
               {/* 服务操作按钮 */}
               <div className="flex flex-wrap gap-2 pt-1">
-                {aboutInfo?.update && (
-                  <button
-                    type="button"
-                    disabled={serviceAction}
-                    onClick={() => handleRestart(true)}
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-4 text-xs font-medium text-white hover:bg-emerald-400"
-                  >
+                <Button
+                  variant={aboutInfo?.update ? 'success' : 'secondary'}
+                  size="md"
+                  disabled={serviceAction}
+                  onClick={() => setUpdateDialogOpen(true)}
+                >
+                  {aboutFetching ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
                     <Download className="h-3.5 w-3.5" />
-                    更新至 v{aboutInfo.latest}
-                  </button>
-                )}
-                <button
-                  type="button"
+                  )}
+                  {aboutInfo?.update ? `发现新版本 v${aboutInfo.latest}` : '检查更新'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  disabled={serviceAction}
                   onClick={async () => {
                     await api.clearCache()
                     toast.success('服务端缓存已清理')
                   }}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-4 text-xs font-medium hover:border-indigo-500/45"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   清理缓存
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="warning-soft"
+                  size="md"
                   disabled={serviceAction}
-                  onClick={() => handleRestart()}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-500 px-4 text-xs font-medium text-white hover:bg-indigo-400"
+                  onClick={() => setServiceConfirm('restart')}
                 >
                   <RotateCw className="h-3.5 w-3.5" />
                   重启 ANI-RSS
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="danger"
+                  size="md"
                   disabled={serviceAction}
-                  onClick={async () => {
-                    await api.stop(1)
-                    toast.warning('已发送关闭指令')
-                  }}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 text-xs font-medium text-rose-400 hover:bg-rose-500/20"
+                  onClick={() => setServiceConfirm('shutdown')}
                 >
                   <Power className="h-3.5 w-3.5" />
                   关闭服务
-                </button>
+                </Button>
               </div>
             </SectionCard>
+
+            {/* 版本更新弹窗 */}
+            <Dialog open={updateDialogOpen} onOpenChange={(o) => !o && setUpdateDialogOpen(false)}>
+              <DialogContent className="max-w-lg">
+                <DialogHeader
+                  title="版本更新"
+                  description={
+                    aboutInfo?.update
+                      ? `发现新版本 v${aboutInfo.latest}，支持一键在线下载升级`
+                      : '查看当前版本状态与发行说明'
+                  }
+                />
+                <div className="space-y-3 px-5 py-4 text-xs">
+                  {aboutInfo?.update ? (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+                        <div className="flex items-center gap-2 font-mono text-sm font-semibold">
+                          <span className="text-[var(--prism-muted)]">v{aboutInfo.version}</span>
+                          <span className="text-[var(--prism-muted)]">→</span>
+                          <a
+                            href={`https://github.com/wushuo894/ani-rss/releases/tag/v${aboutInfo.latest}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-emerald-400 hover:underline"
+                          >
+                            v{aboutInfo.latest}
+                          </a>
+                          <Badge variant="success">NEW</Badge>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--prism-muted)]">
+                          {Boolean(aboutInfo.date) && <span>{String(aboutInfo.date)}</span>}
+                          {Boolean(aboutInfo.formatSize) && <span>{String(aboutInfo.formatSize)}</span>}
+                        </div>
+                      </div>
+
+                      {aboutInfo.markdownBody && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] text-[var(--prism-muted)]">
+                            <span>更新内容</span>
+                            <a
+                              href={`https://github.com/wushuo894/ani-rss/releases/tag/v${aboutInfo.latest}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-indigo-400 hover:underline"
+                            >
+                              GitHub Release
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </div>
+                          <div className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/60 p-3 font-mono text-[11px] leading-relaxed text-[var(--prism-text)]">
+                            {aboutInfo.markdownBody}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="flex flex-col items-center gap-2 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/40 py-8 text-center">
+                      <CheckCircle2 className="h-8 w-8 text-emerald-400" />
+                      <div className="text-sm font-semibold">当前已是最新版本</div>
+                      <div className="font-mono text-[11px] text-[var(--prism-muted)]">
+                        v{aboutInfo?.version || '-'}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <DialogFooter>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={aboutFetching}
+                    onClick={async () => {
+                      const res = await refetchAbout()
+                      if (res.data?.update) {
+                        toast.success(`发现新版本 v${res.data.latest}`)
+                      } else {
+                        toast.info('当前已是最新版本')
+                      }
+                    }}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${aboutFetching ? 'animate-spin' : ''}`} />
+                    重新检查
+                  </Button>
+                  {aboutInfo?.update ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={serviceAction}
+                      onClick={() => handleRestart(true)}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      立即更新至 v{aboutInfo.latest}
+                    </Button>
+                  ) : (
+                    <Button variant="primary" size="sm" onClick={() => setUpdateDialogOpen(false)}>
+                      关闭
+                    </Button>
+                  )}
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+
+            {/* 重启 / 关闭服务二次确认弹窗 */}
+            <Dialog open={serviceConfirm !== null} onOpenChange={(o) => !o && setServiceConfirm(null)}>
+              <DialogContent className="max-w-sm">
+                <DialogHeader
+                  title={serviceConfirm === 'shutdown' ? '确认关闭服务' : '确认重启 ANI-RSS'}
+                />
+                <div className="px-5 py-4">
+                  <DialogDescription className="text-xs leading-relaxed text-[var(--prism-muted)]">
+                    {serviceConfirm === 'shutdown'
+                      ? '确定要关闭 ANI-RSS 服务吗？关闭后界面将无法访问，需要手动在服务器或 Docker 中重新启动。'
+                      : '确定要重启 ANI-RSS 吗？重启期间页面将短暂断开，待新进程就绪后会自动刷新页面。'}
+                  </DialogDescription>
+                </div>
+                <DialogFooter>
+                  <Button variant="outline" size="sm" onClick={() => setServiceConfirm(null)}>
+                    取消
+                  </Button>
+                  {serviceConfirm === 'shutdown' ? (
+                    <Button
+                      variant="danger-solid"
+                      size="sm"
+                      disabled={serviceAction}
+                      onClick={handleShutdown}
+                    >
+                      {serviceAction ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Power className="h-3.5 w-3.5" />
+                      )}
+                      确认关闭
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="warning"
+                      size="sm"
+                      disabled={serviceAction}
+                      onClick={() => {
+                        setServiceConfirm(null)
+                        handleRestart(false)
+                      }}
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      确认重启
+                    </Button>
+                  )}
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
 
             {/* JVM 与运行环境监控 */}
             <SectionCard
