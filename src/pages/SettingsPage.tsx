@@ -794,20 +794,27 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
             </SectionCard>
 
             <SectionCard title="重命名、刮削与系统" desc="文件整理命名模板与运行日志配置">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="重命名模板" className="sm:col-span-2">
-                  <Input
-                    value={cfg.renameTemplate || ''}
-                    onChange={(e) => updateCfg('renameTemplate', e.target.value)}
-                    placeholder="${title} S${seasonFormat}E${episodeFormat}"
-                    className="font-mono"
-                  />
-                </Field>
+              <Field label="重命名模板">
+                <Input
+                  value={cfg.renameTemplate || ''}
+                  onChange={(e) => updateCfg('renameTemplate', e.target.value)}
+                  placeholder="${title} S${seasonFormat}E${episodeFormat}"
+                  className="font-mono"
+                />
+              </Field>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Field label="重命名检查间隔（秒）">
                   <NumberInput
                     min={1}
                     value={cfg.renameSleepSeconds ?? 60}
                     onChange={(v) => updateCfg('renameSleepSeconds', v)}
+                  />
+                </Field>
+                <Field label="最大文件名长度（字节）" desc="UTF-8 字节上限，不含扩展名，0 不限">
+                  <NumberInput
+                    min={0}
+                    value={cfg.maxFileNameBytes ?? 240}
+                    onChange={(v) => updateCfg('maxFileNameBytes', v)}
                   />
                 </Field>
                 <Field label="内存日志保留条数">

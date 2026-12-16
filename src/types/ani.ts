@@ -331,6 +331,7 @@ export interface AppConfig {
   rename?: boolean
   renameSleepSeconds?: number
   renameTemplate?: string
+  maxFileNameBytes?: number
   renameDelYear?: boolean
   renameDelTmdbId?: boolean
   scrape?: boolean
