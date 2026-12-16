@@ -360,7 +360,11 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     }
     setSavingCfg(true)
     try {
-      await api.setConfig(changes)
+      const currentUsername = configBaseline.current.login?.username || cfg.login?.username || ''
+      await api.setConfig({
+        ...changes,
+        login: changes.login ?? { username: currentUsername, password: '' },
+      })
       const { login, ...saved } = changes
       const baseline = configBaseline.current
       configBaseline.current = {
@@ -438,6 +442,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     }
     setStartingBgmOauth(true)
     try {
+      const currentUsername = configBaseline.current?.login?.username || cfg.login?.username || ''
       const nextPatch: Partial<AppConfig> = {
         bgmApi: cfg.bgmApi,
         bgmTokenType: 'AUTO',
@@ -445,7 +450,10 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
         bgmAppSecret: appSecret,
         bgmRedirectUri: redirectUri,
       }
-      await api.setConfig(nextPatch)
+      await api.setConfig({
+        ...nextPatch,
+        login: { username: currentUsername, password: '' },
+      })
       if (!cfg.bgmRedirectUri) {
         updateCfg('bgmRedirectUri', redirectUri)
       }

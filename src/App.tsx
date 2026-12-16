@@ -193,7 +193,11 @@ function MainApp() {
     <TooltipProvider delayDuration={200}>
       <Toaster richColors position="top-center" theme={theme} />
       {!authed ? (
-        <LoginView onSuccess={() => setAuthed(true)} />
+        <LoginView
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onSuccess={() => setAuthed(true)}
+        />
       ) : (
         <AppShell
           activeTab={activeTab}

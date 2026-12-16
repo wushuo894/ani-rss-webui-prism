@@ -334,16 +334,15 @@ export const api = {
   config: () => request<AppConfig>('api/config', 'POST'),
   setConfig: async (cfg: Partial<AppConfig>): Promise<ApiResult<void>> => {
     const payload = structuredClone(cfg)
-    if (payload.login) {
-      // 旧接口会整体替换 login，单独修改密码时带上服务器当前用户名。
-      const username = payload.login.username?.trim() || (await api.config()).data?.login?.username
-      if (!username) {
-        toast.error('无法读取当前登录名')
-        throw new Error('无法读取当前登录名')
-      }
-      const rawPassword = payload.login.password?.trim()
-      payload.login = { username, password: rawPassword ? md5(rawPassword) : '' }
+    // 后端 ConfigService.setConfig 依赖请求体中的 login.password 为空来判断未修改密码；
+    // 若省略 login 字段，后端会保留内存中的已加密密码并误判为密码变更，导致重置 tokenId 使登录失效。
+    const username = payload.login?.username?.trim() || (await api.config()).data?.login?.username
+    if (!username) {
+      toast.error('无法读取当前登录名')
+      throw new Error('无法读取当前登录名')
     }
+    const rawPassword = payload.login?.password?.trim()
+    payload.login = { username, password: rawPassword ? md5(rawPassword) : '' }
     return request<void>('api/setConfig', 'POST', payload)
   },
   downloadTools: () => request<string[]>('api/downloadTools', 'POST'),
