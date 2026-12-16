@@ -55,6 +55,7 @@ import {
   NotificationEditorDialog,
 } from '@/components/NotificationEditorDialog'
 import { ProxySettingsPanel } from '@/components/ProxySettingsPanel'
+import { DownloadSettingsPanel } from '@/components/DownloadSettingsPanel'
 
 export type SettingsSection =
   | 'general'
@@ -253,7 +254,6 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
 
   const [cfg, setCfg] = useState<AppConfig | null>(null)
   const [savingCfg, setSavingCfg] = useState(false)
-  const [testingDownload, setTestingDownload] = useState(false)
   const [dragNotifyIdx, setDragNotifyIdx] = useState<number | null>(null)
   const [dragOverNotifyIdx, setDragOverNotifyIdx] = useState<number | null>(null)
   const [notifyDialogOpen, setNotifyDialogOpen] = useState(false)
@@ -311,11 +311,6 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   })
   const [verifyingDonate, setVerifyingDonate] = useState(false)
 
-  const currentDownloadPlugin = useMemo(
-    () => downloadPlugins.find((p) => p.id === cfg?.downloadToolType) || null,
-    [downloadPlugins, cfg?.downloadToolType],
-  )
-
   const filteredPlugins = useMemo(() => {
     const q = pluginSearch.trim().toLowerCase()
     const list = pluginSource?.plugins || []
@@ -345,20 +340,6 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
 
   const updateCfg = <K extends keyof AppConfig>(key: K, value: AppConfig[K]) => {
     setCfg((prev) => (prev ? { ...prev, [key]: value } : prev))
-  }
-
-  const updateDownloadPluginParam = (key: string, value: unknown) => {
-    setCfg((prev) =>
-      prev
-        ? {
-            ...prev,
-            downloadPluginParams: {
-              ...(prev.downloadPluginParams || {}),
-              [key]: value,
-            },
-          }
-        : prev,
-    )
   }
 
   const handleSaveConfig = async () => {
@@ -418,17 +399,6 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
       setBgmMeError(e instanceof Error ? e.message : '获取 Bangumi 授权状态失败')
     } finally {
       setBgmMeLoading(false)
-    }
-  }
-
-  const handleTestDownload = async () => {
-    if (!cfg) return
-    setTestingDownload(true)
-    try {
-      const res = await api.downloadLoginTest(cfg)
-      toast.success(res.message || '下载器连接测试成功')
-    } finally {
-      setTestingDownload(false)
     }
   }
 
@@ -910,226 +880,12 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
 
         {/* 2. 下载器 */}
         {section === 'download' && cfg && (
-          <>
-            <SectionCard
-              title="下载器连接"
-              desc="支持内置下载器与已安装的下载器插件"
-              action={
-                <button
-                  type="button"
-                  disabled={testingDownload}
-                  onClick={handleTestDownload}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-3 text-xs font-medium transition hover:border-indigo-500/45 disabled:opacity-50"
-                >
-                  {testingDownload ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-                  )}
-                  测试连接
-                </button>
-              }
-            >
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="下载器类型">
-                  <SelectBox
-                    value={cfg.downloadToolType || ''}
-                    onChange={(v) => updateCfg('downloadToolType', v)}
-                    options={downloadTools.map((tool) => ({ value: tool, label: tool }))}
-                    placeholder="选择下载器"
-                  />
-                </Field>
-                <Field label="失败重试次数">
-                  <NumberInput
-                    min={0}
-                    value={cfg.downloadRetry ?? 3}
-                    onChange={(v) => updateCfg('downloadRetry', v)}
-                  />
-                </Field>
-
-                {/* 如果是外部下载器插件，动态渲染其 params.fields；否则渲染标准地址/账密 */}
-                {currentDownloadPlugin?.params?.fields?.length ? (
-                  currentDownloadPlugin.params.fields.map((field) => {
-                    const val = cfg.downloadPluginParams?.[field.key] ?? field.defaultValue ?? ''
-                    return (
-                      <Field
-                        key={field.key}
-                        label={`${field.label}${field.required ? ' *' : ''}`}
-                        desc={field.desc}
-                        className={field.type === 'text' ? 'sm:col-span-2' : ''}
-                      >
-                        {field.type === 'switch' ? (
-                          <SwitchRow
-                            label={field.label}
-                            checked={Boolean(val)}
-                            onChange={(v) => updateDownloadPluginParam(field.key, v)}
-                          />
-                        ) : field.type === 'password' ? (
-                          <PasswordBox
-                            value={String(val)}
-                            placeholder={field.placeholder}
-                            mono
-                            onChange={(v) => updateDownloadPluginParam(field.key, v)}
-                          />
-                        ) : field.type === 'number' ? (
-                          <NumberInput
-                            value={Number(val) || 0}
-                            placeholder={field.placeholder}
-                            onChange={(v) => updateDownloadPluginParam(field.key, v)}
-                          />
-                        ) : (
-                          <Input
-                            type="text"
-                            value={String(val)}
-                            placeholder={field.placeholder}
-                            onChange={(e) => updateDownloadPluginParam(field.key, e.target.value)}
-                            className="font-mono"
-                          />
-                        )}
-                      </Field>
-                    )
-                  })
-                ) : (
-                  <>
-                    <Field label="访问地址 (Host)" className="sm:col-span-2">
-                      <Input
-                        value={cfg.downloadToolHost || ''}
-                        onChange={(e) => updateCfg('downloadToolHost', e.target.value)}
-                        placeholder="http://127.0.0.1:8080"
-                        className="font-mono"
-                      />
-                    </Field>
-                    <Field label="用户名">
-                      <Input
-                        value={cfg.downloadToolUsername || ''}
-                        onChange={(e) => updateCfg('downloadToolUsername', e.target.value)}
-                        
-                      />
-                    </Field>
-                    <Field label="密码 / Token">
-                      <PasswordBox
-                        value={cfg.downloadToolPassword || ''}
-                        onChange={(v) => updateCfg('downloadToolPassword', v)}
-                      />
-                    </Field>
-                  </>
-                )}
-              </div>
-            </SectionCard>
-
-            <SectionCard title="路径模板与做种策略" desc="番剧与剧场版保存位置、标签与限速">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="番剧下载路径模板" className="sm:col-span-2">
-                  <Input
-                    value={cfg.downloadPathTemplate || ''}
-                    onChange={(e) => updateCfg('downloadPathTemplate', e.target.value)}
-                    className="font-mono"
-                  />
-                </Field>
-                <Field label="剧场版 / OVA 下载路径模板" className="sm:col-span-2">
-                  <Input
-                    value={cfg.ovaDownloadPathTemplate || ''}
-                    onChange={(e) => updateCfg('ovaDownloadPathTemplate', e.target.value)}
-                    className="font-mono"
-                  />
-                </Field>
-                <Field label="自定义种子标签" className="sm:col-span-2">
-                  <TagListEditor
-                    value={cfg.customTags || []}
-                    onChange={(tags) => updateCfg('customTags', tags)}
-                    tone="neutral"
-                    placeholder="输入标签后按回车添加…"
-                    presets={['ani-rss', 'anime', 'bangumi']}
-                    emptyText="未添加自定义标签"
-                  />
-                </Field>
-                <Field label="下载限速（KB/s，0 为不限）">
-                  <NumberInput
-                    min={0}
-                    step={100}
-                    value={cfg.dlLimit ?? 0}
-                    onChange={(v) => updateCfg('dlLimit', v)}
-                  />
-                </Field>
-                <Field label="上传限速（KB/s，0 为不限）">
-                  <NumberInput
-                    min={0}
-                    step={100}
-                    value={cfg.upLimit ?? 0}
-                    onChange={(v) => updateCfg('upLimit', v)}
-                  />
-                </Field>
-                <Field label="分享率上限（-2 为全局）">
-                  <NumberInput
-                    min={-2}
-                    value={cfg.ratioLimit ?? -2}
-                    onChange={(v) => updateCfg('ratioLimit', v)}
-                  />
-                </Field>
-                <Field label="做种时长上限（分钟，-2 为全局）">
-                  <NumberInput
-                    min={-2}
-                    value={cfg.seedingTimeLimit ?? -2}
-                    onChange={(v) => updateCfg('seedingTimeLimit', v)}
-                  />
-                </Field>
-                <Field label="非活跃做种时长（分钟，-2 为全局）">
-                  <NumberInput
-                    min={-2}
-                    value={Number(cfg.inactiveSeedingTimeLimit ?? -2)}
-                    onChange={(v) => updateCfg('inactiveSeedingTimeLimit', v)}
-                  />
-                </Field>
-                <Field label="qBittorrent 内容布局">
-                  <SelectBox
-                    value={String(cfg.qbContentLayout || 'Original')}
-                    onChange={(v) => updateCfg('qbContentLayout', v)}
-                    options={[
-                      { value: 'Original', label: '原始布局 (Original)' },
-                      { value: 'Subfolder', label: '创建子文件夹 (Subfolder)' },
-                      { value: 'NoSubfolder', label: '不创建子文件夹 (NoSubfolder)' },
-                    ]}
-                  />
-                </Field>
-              </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <SwitchRow
-                  label="完成后自动清除任务"
-                  desc="自动清理已完成任务；开启备用 RSS 时支持洗版替换"
-                  checked={Boolean(cfg.delete)}
-                  onChange={(v) => updateCfg('delete', v)}
-                />
-                <div className={!cfg.delete ? 'pointer-events-none opacity-50' : ''}>
-                  <SwitchRow
-                    label="等待做种完毕再删除"
-                    desc="需先开启「完成后自动清除任务」"
-                    checked={Boolean(cfg.awaitStalledUP)}
-                    onChange={(v) => updateCfg('awaitStalledUP', v)}
-                  />
-                </div>
-                <div className={!cfg.delete ? 'pointer-events-none opacity-50' : ''}>
-                  <SwitchRow
-                    label="仅在主 RSS 更新后删除备用 RSS"
-                    desc="主 RSS 不会自动删除，仅在其更新后清理备用任务"
-                    checked={Boolean(cfg.deleteStandbyRSSOnly)}
-                    onChange={(v) => updateCfg('deleteStandbyRSSOnly', v)}
-                  />
-                </div>
-                <div
-                  className={
-                    cfg.downloadToolType !== 'qBittorrent' ? 'pointer-events-none opacity-50' : ''
-                  }
-                >
-                  <SwitchRow
-                    label="使用 qBittorrent 临时下载路径"
-                    desc="下载中写入 qB 临时目录，完成后移至目标位置"
-                    checked={Boolean(cfg.qbUseDownloadPath)}
-                    onChange={(v) => updateCfg('qbUseDownloadPath', v)}
-                  />
-                </div>
-              </div>
-            </SectionCard>
-          </>
+          <DownloadSettingsPanel
+            cfg={cfg}
+            downloadTools={downloadTools}
+            downloadPlugins={downloadPlugins}
+            onChange={updateCfg}
+          />
         )}
 
         {/* 3. 全局过滤与优先 */}

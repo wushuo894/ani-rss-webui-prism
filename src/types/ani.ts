@@ -291,12 +291,16 @@ export interface NotificationItem {
 export interface PluginParamField {
   key: string
   label: string
-  type?: 'text' | 'password' | 'number' | 'switch' | 'select' | string
+  type?: 'text' | 'password' | 'number' | 'switch' | 'select' | 'textarea' | string
   required?: boolean
   placeholder?: string
   desc?: string
+  default?: unknown
   defaultValue?: unknown
-  options?: Array<string | { label: string; value: string }>
+  min?: number
+  max?: number
+  span?: number
+  options?: Array<string | { label?: string; value: string | number }>
 }
 
 export interface DownloadPluginMeta {
