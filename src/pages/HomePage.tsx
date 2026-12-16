@@ -122,7 +122,8 @@ export function HomePage({
     }
   }
 
-  const runBatchAction = async (action: 'enable' | 'disable' | 'scrape' | 'total' | 'delete') => {
+  /** 将普通和强制刮削明确区分，避免普通操作覆盖已有元数据。 */
+  const runBatchAction = async (action: 'enable' | 'disable' | 'scrape' | 'forceScrape' | 'total' | 'delete') => {
     const ids = Array.from(selectedIds)
     if (!ids.length) return
     setBatchBusy(true)
@@ -133,8 +134,8 @@ export function HomePage({
       } else if (action === 'disable') {
         await api.batchEnable(false, ids)
         toast.success(`已暂停 ${ids.length} 项订阅`)
-      } else if (action === 'scrape') {
-        await api.batchScrape(true, ids)
+      } else if (action === 'scrape' || action === 'forceScrape') {
+        await api.batchScrape(action === 'forceScrape', ids)
         toast.success(`已触发 ${ids.length} 项刮削`)
       } else if (action === 'total') {
         await api.updateTotalEpisodeNumber(false, ids)
@@ -558,6 +559,14 @@ export function HomePage({
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 刮削
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy || !selectedIds.size}
+                onClick={() => runBatchAction('forceScrape')}
+                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-amber-500/30 bg-[var(--prism-surface-2)] px-2.5 text-xs font-medium text-amber-600 hover:border-amber-500/60 disabled:opacity-40"
+              >
+                强制刮削
               </button>
               <button
                 type="button"

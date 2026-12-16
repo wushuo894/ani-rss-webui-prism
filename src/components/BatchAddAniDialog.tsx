@@ -11,12 +11,14 @@ import {
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { AniItem, StandbyRssItem } from '@/types/ani'
+import type { AniItem, RssSubscriptionType, StandbyRssItem } from '@/types/ani'
+import { scopeRssMatchRules } from '@/lib/rss'
 import { api, resolveCoverUrl } from '@/lib/api'
 import {
   AniFormEditor,
   applyAniDraft,
   buildAniDraft,
+  hasInvalidEpisodeList,
   type AniDraft,
 } from '@/components/AniFormEditor'
 import { PreviewAniDialog } from '@/components/PreviewAniDialog'
@@ -28,13 +30,15 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 export interface BatchQueueGroup {
   animeKey: string
   title: string
-  source: 'anibt' | 'mikan' | 'ag'
+  type: RssSubscriptionType
   primary: {
     rss: string
     bgmUrl: string
     subgroup: string
+    match: string[]
   }
   standby: StandbyRssItem[]
+  standbyMatch: string[]
   allRss: string[]
 }
 
@@ -70,14 +74,14 @@ export function BatchAddAniDialog({
   const [previewOpen, setPreviewOpen] = useState(false)
   const runTokenRef = useRef(0)
 
+  /** 保留解析得到的偏移，并把每个字幕组选择的条件写入待保存订阅。 */
   const parseEntry = async (group: BatchQueueGroup): Promise<Partial<BatchEntry>> => {
     try {
       const res = await api.rssToAni({
         url: group.primary.rss,
         bgmUrl: group.primary.bgmUrl,
         subgroup: group.primary.subgroup,
-        title: group.title,
-        type: group.source,
+        type: group.type,
         standbyRssList: group.standby,
       })
       if (!res.data) {
@@ -85,6 +89,11 @@ export function BatchAddAniDialog({
       }
       const mergedAni: AniItem = {
         ...res.data,
+        match: [
+          ...(res.data.match || []),
+          ...scopeRssMatchRules(res.data.subgroup || group.primary.subgroup, group.primary.match),
+          ...group.standbyMatch,
+        ],
         standbyRssList:
           res.data.standbyRssList && res.data.standbyRssList.length > 0
             ? res.data.standbyRssList
@@ -166,6 +175,10 @@ export function BatchAddAniDialog({
 
   const submitSingle = async (entry: BatchEntry, override = false): Promise<boolean> => {
     if (!entry.baseAni || !entry.draft) return false
+    if (hasInvalidEpisodeList(entry.draft)) {
+      toast.warning(`${entry.draft.title}：请修正跳过指定集数中的无效数字`)
+      return false
+    }
     setSubmittingId(entry.id)
     try {
       await api.addAni(applyAniDraft(entry.baseAni, entry.draft), override)

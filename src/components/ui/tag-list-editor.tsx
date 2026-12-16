@@ -12,6 +12,7 @@ interface TagListEditorProps {
   tone?: TagTone
   sortable?: boolean
   emptyText?: string
+  regex?: boolean
 }
 
 const TONE_CLASS: Record<TagTone, string> = {
@@ -32,12 +33,14 @@ export function TagListEditor({
   tone = 'indigo',
   sortable = false,
   emptyText = '暂无规则',
+  regex = false,
 }: TagListEditorProps) {
   const [input, setInput] = useState('')
 
+  /** 正则按行添加，保留量词和字符类中的逗号。 */
   const addItems = (raw: string) => {
     const parts = raw
-      .split(/[\n,，]+/)
+      .split(regex ? /\r?\n/ : /[\n,，]+/)
       .map((s) => s.trim())
       .filter(Boolean)
     if (!parts.length) return

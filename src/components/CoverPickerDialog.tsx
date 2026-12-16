@@ -3,6 +3,7 @@ import { Check, Image as ImageIcon, Link2, Loader2, RefreshCw, Upload } from 'lu
 import { toast } from 'sonner'
 import type { AniItem } from '@/types/ani'
 import { api, resolveCoverUrl } from '@/lib/api'
+import { changedFields } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -21,12 +22,15 @@ export function CoverPickerDialog({ open, ani, onClose, onSaved }: CoverPickerDi
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const original = useRef<AniItem | null>(null)
 
   useEffect(() => {
-    if (open && ani) {
+    if (open && ani && original.current?.id !== ani.id) {
+      original.current = ani
       setDraftAni(structuredClone(ani))
       setVersion(Date.now())
-    } else if (!open) {
+    } else if (!open || !ani) {
+      original.current = null
       setDraftAni(null)
     }
   }, [open, ani])
@@ -67,10 +71,15 @@ export function CoverPickerDialog({ open, ani, onClose, onSaved }: CoverPickerDi
     }
   }
 
+  /** 只写封面字段，避免弹窗中的旧订阅快照覆盖后台状态。 */
   const handleSave = async () => {
+    const base = original.current
+    if (!base) return
+    const { id, cover, image } = draftAni
+    const changes = changedFields({ cover: base.cover, image: base.image }, { cover, image })
     setSaving(true)
     try {
-      await api.setAni(false, draftAni)
+      if (Object.keys(changes).length > 0) await api.setAni(false, { id, ...changes })
       toast.success('封面已保存')
       onSaved()
       onClose()

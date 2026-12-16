@@ -3,10 +3,12 @@ import { Compass, Eye, Link2, Loader2, Plus, Sparkles, Star } from 'lucide-react
 import { toast } from 'sonner'
 import type { AniItem } from '@/types/ani'
 import { api, resolveCoverUrl } from '@/lib/api'
+import { detectRssType } from '@/lib/rss'
 import {
   AniFormEditor,
   applyAniDraft,
   buildAniDraft,
+  hasInvalidEpisodeList,
   type AniDraft,
 } from '@/components/AniFormEditor'
 import { PreviewAniDialog } from '@/components/PreviewAniDialog'
@@ -32,6 +34,7 @@ export function AddAniDialog({
   onGoDiscover,
 }: AddAniDialogProps) {
   const [rssUrl, setRssUrl] = useState('')
+  const [bgmUrl, setBgmUrl] = useState('')
   const [parsing, setParsing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [baseAni, setBaseAni] = useState<AniItem | null>(null)
@@ -42,6 +45,7 @@ export function AddAniDialog({
   useEffect(() => {
     if (!open) {
       setRssUrl('')
+      setBgmUrl('')
       setBaseAni(null)
       setDraft(null)
       setDuplicateWarning(false)
@@ -56,16 +60,29 @@ export function AddAniDialog({
     }
   }, [open, initialParsed])
 
+  /** 识别手动添加的 RSS，其他来源用用户指定的 Bangumi 条目解析。 */
   const handleParse = async () => {
+    if (parsing) return
     const url = rssUrl.trim()
-    if (!url) {
-      toast.warning('请先粘贴 RSS 链接')
+    let parsedUrl: URL
+    try {
+      parsedUrl = new URL(url)
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw new Error()
+    } catch {
+      toast.warning('请输入有效的 RSS 链接')
+      return
+    }
+    const type = detectRssType(parsedUrl)
+    if (type === 'other' && !bgmUrl.trim()) {
+      toast.warning('请填写该 RSS 对应的 Bangumi 条目链接')
       return
     }
     setParsing(true)
+    setBaseAni(null)
+    setDraft(null)
     setDuplicateWarning(false)
     try {
-      const res = await api.rssToAni({ url })
+      const res = await api.rssToAni({ url, type, bgmUrl: bgmUrl.trim() || undefined })
       if (res.data) {
         setBaseAni(res.data)
         setDraft(buildAniDraft(res.data))
@@ -78,6 +95,10 @@ export function AddAniDialog({
 
   const handleSubmit = async (override = false) => {
     if (!baseAni || !draft) return
+    if (hasInvalidEpisodeList(draft)) {
+      toast.warning('请修正跳过指定集数中的无效数字')
+      return
+    }
     setSubmitting(true)
     try {
       await api.addAni(applyAniDraft(baseAni, draft), override)
@@ -112,25 +133,43 @@ export function AddAniDialog({
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {!initialParsed && (
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Link2 className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--prism-muted)]" />
-                <Input
-                  value={rssUrl}
-                  onChange={(e) => setRssUrl(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleParse()}
-                  placeholder="https://mikanani.me/RSS/Bangumi?bangumiId=...&subgroupid=..."
-                  className="pl-8 font-mono"
-                />
+            <div className="space-y-2">
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Link2 className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--prism-muted)]" />
+                  <Input
+                    value={rssUrl}
+                    disabled={parsing || submitting}
+                    onChange={(e) => {
+                      setRssUrl(e.target.value)
+                      setBaseAni(null)
+                      setDraft(null)
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && handleParse()}
+                    placeholder="https://mikanani.me/RSS/Bangumi?bangumiId=...&subgroupid=..."
+                    className="pl-8 font-mono"
+                  />
+                </div>
+                <Button variant="primary" size="md" disabled={parsing || submitting} onClick={handleParse}>
+                  {parsing ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {parsing ? '解析中…' : '解析 RSS'}
+                </Button>
               </div>
-              <Button variant="primary" size="md" disabled={parsing} onClick={handleParse}>
-                {parsing ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
-                )}
-                {parsing ? '解析中…' : '解析 RSS'}
-              </Button>
+              <Input
+                value={bgmUrl}
+                disabled={parsing || submitting}
+                onChange={(e) => {
+                  setBgmUrl(e.target.value)
+                  setBaseAni(null)
+                  setDraft(null)
+                }}
+                aria-label="Bangumi 条目链接"
+                placeholder="Bangumi 条目链接（Nyaa 等自定义 RSS 必填）"
+              />
             </div>
           )}
 

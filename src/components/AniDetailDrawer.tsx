@@ -25,8 +25,9 @@ import type { AniItem, PlayItem } from '@/types/ani'
 import { api, resolveCoverUrl, toApiFile } from '@/lib/api'
 import {
   AniFormEditor,
-  applyAniDraft,
   buildAniDraft,
+  getAniDraftChanges,
+  hasInvalidEpisodeList,
   type AniDraft,
 } from '@/components/AniFormEditor'
 import { PreviewAniDialog } from '@/components/PreviewAniDialog'
@@ -68,6 +69,7 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
   const [coverOpen, setCoverOpen] = useState(false)
   const [rateOpen, setRateOpen] = useState(false)
   const [draft, setDraft] = useState<AniDraft | null>(null)
+  const editingBase = useRef<AniItem | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
 
   useEffect(() => {
@@ -75,8 +77,12 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
       setActivePlay(null)
       setDeleteConfirm(false)
       setDraft(null)
+      editingBase.current = null
       return
     }
+    // 后台列表刷新时保留同一订阅的编辑基线和草稿。
+    if (editingBase.current?.id === ani.id) return
+    editingBase.current = ani
     setTab('episodes')
     setActivePlay(null)
     setDeleteConfirm(false)
@@ -125,21 +131,31 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
     }
   }
 
-  const handleScrape = async () => {
+  /** 只有显式选择强制刮削时才覆盖本地元数据。 */
+  const handleScrape = async (force: boolean) => {
     setBusy('scrape')
     try {
-      await api.scrape(true, ani)
+      await api.scrape(force, ani)
       toast.success('已触发媒体元数据刮削')
     } finally {
       setBusy('')
     }
   }
 
+  /** 保存用户相对打开弹窗时修改的字段。 */
   const handleSave = async () => {
-    if (!draft) return
+    const base = editingBase.current
+    if (!draft || base?.id !== ani.id) return
+    if (hasInvalidEpisodeList(draft)) {
+      toast.warning('请修正跳过指定集数中的无效数字')
+      return
+    }
+    const changes = getAniDraftChanges(base, draft)
+    if (Object.keys(changes).length === 1) return
     setBusy('save')
     try {
-      await api.setAni(moveFiles, applyAniDraft(ani, draft))
+      await api.setAni(moveFiles, changes)
+      if (editingBase.current === base) editingBase.current = { ...base, ...changes }
       toast.success('订阅配置已保存')
       onUpdated()
     } finally {
@@ -303,10 +319,13 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
               variant="secondary"
               size="sm"
               disabled={busy === 'scrape'}
-              onClick={handleScrape}
+              onClick={() => handleScrape(false)}
             >
               <Sparkles className="h-3.5 w-3.5" />
               刮削元数据
+            </Button>
+            <Button variant="warning-soft" size="sm" disabled={busy === 'scrape'} onClick={() => handleScrape(true)}>
+              强制刮削
             </Button>
 
             {ani.bgmUrl && (
@@ -532,7 +551,7 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
 
         <PreviewAniDialog
           open={previewOpen}
-          ani={draft ? applyAniDraft(ani, draft) : ani}
+          ani={draft && editingBase.current?.id === ani.id ? { ...ani, ...getAniDraftChanges(editingBase.current, draft) } : ani}
           onClose={() => setPreviewOpen(false)}
         />
         <CoverPickerDialog

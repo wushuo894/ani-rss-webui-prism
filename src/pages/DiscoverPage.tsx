@@ -11,10 +11,12 @@ import {
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { AniItem, RssSourceAnime, RssSourceGroup } from '@/types/ani'
+import type { AniItem, RssSourceAnime, RssSourceGroup, RssSourceId, RssSubscriptionType } from '@/types/ani'
 import { api, proxyImage } from '@/lib/api'
+import { getRssMatchRules, RSS_SUBSCRIPTION_TYPES, scopeRssMatchRules } from '@/lib/rss'
 import { AddAniDialog } from '@/components/AddAniDialog'
 import { BatchAddAniDialog, type BatchQueueGroup } from '@/components/BatchAddAniDialog'
+import { RssMatchSelect } from '@/components/RssMatchSelect'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -24,7 +26,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-type SourceType = 'mikan' | 'anibt' | 'ag'
+type SourceType = RssSourceId
 
 const SOURCES: Array<{ id: SourceType; label: string }> = [
   { id: 'anibt', label: 'AniBT' },
@@ -38,7 +40,8 @@ interface QueuedSub {
   bgmUrl: string
   subgroup: string
   title: string
-  source: SourceType
+  type: RssSubscriptionType
+  match: string[]
 }
 
 interface SpecBadge {
@@ -94,6 +97,12 @@ function extractGroupSpecs(group: RssSourceGroup): SpecBadge[] {
   return badges.slice(0, 6)
 }
 
+/** 某些来源只提供条目 ID，用它补齐 RSS 解析所需的 Bangumi 地址。 */
+function resolveGroupBgmUrl(group: RssSourceGroup, anime: RssSourceAnime): string {
+  const id = group.bgmId || anime.bgmId
+  return group.bgmUrl || anime.bgmUrl || (id ? `https://bgm.tv/subject/${id}` : '')
+}
+
 const BADGE_CLASS: Record<SpecBadge['tone'], string> = {
   indigo: 'border-indigo-500/30 bg-indigo-500/12 text-indigo-600 dark:text-indigo-300',
   emerald: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
@@ -115,6 +124,7 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
   const [selectedAnime, setSelectedAnime] = useState<RssSourceAnime | null>(null)
   const [groups, setGroups] = useState<RssSourceGroup[]>([])
   const [groupsLoading, setGroupsLoading] = useState(false)
+  const [matchChoices, setMatchChoices] = useState<Record<string, number>>({})
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set())
   const [addingRss, setAddingRss] = useState('')
   const [subscribedRss, setSubscribedRss] = useState<Set<string>>(new Set())
@@ -160,6 +170,13 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
     }
   }
 
+  /** 保留批量队列里的选择，切换字幕组条件时同步更新待解析数据。 */
+  const updateMatchChoice = (group: RssSourceGroup, choice: number) => {
+    setMatchChoices((prev) => ({ ...prev, [group.rss]: choice }))
+    const match = getRssMatchRules(group, choice)
+    setQueue((prev) => prev.map((item) => item.rss === group.rss ? { ...item, match } : item))
+  }
+
   const toggleExpand = (key: string) => {
     setExpandedGroups((prev) => {
       const next = new Set(prev)
@@ -177,30 +194,33 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
       return [
         ...prev,
         {
-          animeKey: selectedAnime.bgmId || selectedAnime.bgmUrl || selectedAnime.id,
+          animeKey: group.animeKey || selectedAnime.bgmId || selectedAnime.bgmUrl || selectedAnime.id,
           rss: group.rss,
-          bgmUrl: group.bgmUrl || selectedAnime.bgmUrl || '',
-          subgroup: group.name,
+          bgmUrl: resolveGroupBgmUrl(group, selectedAnime),
+          subgroup: group.name || '未知字幕组',
           title: selectedAnime.title,
-          source,
+          type: data?.rssType || RSS_SUBSCRIPTION_TYPES[source],
+          match: getRssMatchRules(group, matchChoices[group.rss] ?? -1),
         },
       ]
     })
   }
 
+  /** 解析元数据后回填匹配条件，解析接口只接收订阅来源等字段。 */
   const subscribeGroup = async (group: RssSourceGroup) => {
     if (!selectedAnime || !group.rss) return
     setAddingRss(group.rss)
     try {
       const parsed = await api.rssToAni({
         url: group.rss,
-        bgmUrl: group.bgmUrl || selectedAnime.bgmUrl || '',
+        bgmUrl: resolveGroupBgmUrl(group, selectedAnime),
         subgroup: group.name,
-        title: selectedAnime.title,
-        type: source,
+        type: data?.rssType || RSS_SUBSCRIPTION_TYPES[source],
       })
       if (parsed.data) {
-        setPreviewAni({ ani: parsed.data, rss: group.rss })
+        const rules = getRssMatchRules(group, matchChoices[group.rss] ?? -1)
+        const match = scopeRssMatchRules(parsed.data.subgroup || group.name, rules)
+        setPreviewAni({ ani: { ...parsed.data, match: [...(parsed.data.match || []), ...match] }, rss: group.rss })
       }
     } finally {
       setAddingRss('')
@@ -223,11 +243,12 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
       return {
         animeKey,
         title: primary.title,
-        source: primary.source,
+        type: primary.type,
         primary: {
           rss: primary.rss,
           bgmUrl: primary.bgmUrl,
           subgroup: primary.subgroup,
+          match: primary.match,
         },
         standby: rest.map((r) => ({
           label: r.subgroup || '未知字幕组',
@@ -235,6 +256,7 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
           offset: 0,
         })),
         allRss: items.map((i) => i.rss),
+        standbyMatch: rest.flatMap((item) => scopeRssMatchRules(item.subgroup, item.match)),
       }
     })
 
@@ -508,6 +530,9 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
                               </button>
                             )}
                           </div>
+                          {!done && (
+                            <RssMatchSelect group={g} value={matchChoices[g.rss] ?? -1} onChange={(choice) => updateMatchChoice(g, choice)} />
+                          )}
                         </div>
                       </div>
 

@@ -39,6 +39,7 @@ import {
 import { toast } from 'sonner'
 import type { AppConfig, BgmMeInfo, NotificationItem, PluginInfo } from '@/types/ani'
 import { api, getBaseUrl, restartAndWait } from '@/lib/api'
+import { changedFields } from '@/lib/utils'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -217,6 +218,13 @@ function PasswordBox({
   )
 }
 
+/** 登录名和密码分别比较，保存其他设置时无需回传登录配置。 */
+function getConfigChanges(before: AppConfig, after: AppConfig): Partial<AppConfig> {
+  const { login: _login, ...changes } = changedFields(before, after)
+  const login = changedFields(before.login || {}, after.login || {})
+  return Object.keys(login).length > 0 ? { ...changes, login } : changes
+}
+
 export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) {
   const queryClient = useQueryClient()
   const [section, setSection] = useState<SettingsSection>(initialSection)
@@ -253,6 +261,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   })
 
   const [cfg, setCfg] = useState<AppConfig | null>(null)
+  const configBaseline = useRef<AppConfig | null>(null)
   const [savingCfg, setSavingCfg] = useState(false)
   const [dragNotifyIdx, setDragNotifyIdx] = useState<number | null>(null)
   const [dragOverNotifyIdx, setDragOverNotifyIdx] = useState<number | null>(null)
@@ -262,7 +271,15 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   const [creatingNotify, setCreatingNotify] = useState(false)
 
   useEffect(() => {
-    if (configData) setCfg(structuredClone(configData))
+    if (!configData) return
+    const previous = configBaseline.current
+    configBaseline.current = configData
+    // 后台刷新只补齐最新配置，保留用户手头尚未提交的修改。
+    setCfg((draft) => {
+      if (!draft || !previous) return configData
+      const { login, ...changes } = getConfigChanges(previous, draft)
+      return { ...configData, ...changes, login: login ? { ...configData.login, ...login } : configData.login }
+    })
   }, [configData])
 
   // 插件市场
@@ -342,19 +359,28 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     setCfg((prev) => (prev ? { ...prev, [key]: value } : prev))
   }
 
+  /** 只发送本次修改，避免回写后台自动更新的 OAuth 凭据等配置。 */
   const handleSaveConfig = async () => {
-    if (!cfg) return
+    if (!cfg || !configBaseline.current || savingCfg) return
+    const changes = getConfigChanges(configBaseline.current, cfg)
+    delete changes.outTradeNo
+    if (Object.keys(changes).length === 0) return
     setSavingCfg(true)
     try {
-      await api.setConfig(cfg)
-      // 保存后清空界面上的新密码输入，避免再次保存时重复提交密码变更
-      if (cfg.login?.password) {
-        setCfg((prev) =>
-          prev && prev.login ? { ...prev, login: { ...prev.login, password: '' } } : prev,
-        )
+      await api.setConfig(changes)
+      const { login, ...saved } = changes
+      const baseline = configBaseline.current
+      configBaseline.current = {
+        ...baseline,
+        ...saved,
+        login: login ? { ...baseline.login, ...login, password: '' } : baseline.login,
       }
+      // 只清掉这次已经提交的密码，保留请求期间继续输入的值。
+      setCfg((prev) => prev?.login && login?.password && prev.login.password === login.password
+        ? { ...prev, login: { ...prev.login, password: '' } }
+        : prev)
       toast.success('设置已保存')
-      queryClient.invalidateQueries({ queryKey: ['config'] })
+      await queryClient.invalidateQueries({ queryKey: ['config'] })
     } finally {
       setSavingCfg(false)
     }
@@ -515,6 +541,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     }
   }
 
+  /** 激活成功后读取后端保存的到期时间。 */
   const handleVerifyDonate = async () => {
     const orderNo = String(cfg?.outTradeNo || '').trim()
     if (!orderNo) {
@@ -525,18 +552,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     try {
       const res = await api.verifyNo(orderNo)
       toast.success(res.message || '捐赠激活成功，感谢支持！')
-      setCfg((prev) =>
-        prev
-          ? {
-              ...prev,
-              outTradeNo: orderNo,
-              expirationTime: res.data,
-              verifyExpirationTime: true,
-              tryOut: false,
-            }
-          : prev,
-      )
-      queryClient.invalidateQueries({ queryKey: ['config'] })
+      await queryClient.invalidateQueries({ queryKey: ['config'] })
     } finally {
       setVerifyingDonate(false)
     }
@@ -912,6 +928,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
               <Field label="全局排除列表">
                 <TagListEditor
                   value={cfg.exclude || []}
+                    regex
                   onChange={(next) => updateCfg('exclude', next)}
                   tone="rose"
                   placeholder="输入排除关键词或正则，按回车添加（支持多行粘贴）…"
@@ -1786,7 +1803,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                 <button
                   type="button"
                   onClick={async () => {
-                    await api.stop(2)
+                    await api.stop(1)
                     toast.warning('已发送关闭指令')
                   }}
                   className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 text-xs font-medium text-rose-400 hover:bg-rose-500/20"

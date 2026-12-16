@@ -247,7 +247,7 @@ export function PreviewAniDialog({ open, ani, onClose }: PreviewAniDialogProps) 
                       </div>
 
                       <div className="flex items-center gap-2 font-mono text-[10px] text-[var(--prism-muted)]">
-                        {item.size && <span>{item.size}</span>}
+                        {item.formatSize && <span>{item.formatSize}</span>}
                         {item.pubDate && <span>{item.pubDate}</span>}
                       </div>
                     </div>

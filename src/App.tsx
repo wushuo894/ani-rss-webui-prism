@@ -45,7 +45,7 @@ export function App() {
     api
       .testIpWhitelist()
       .then((res) => {
-        if (!cancelled && res.code >= 200 && res.code < 300 && res.data) {
+        if (!cancelled && res.code >= 200 && res.code < 300) {
           setAuthed(true)
         }
       })

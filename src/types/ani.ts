@@ -15,6 +15,7 @@ export interface AniItem {
   id: string
   url: string
   title: string
+  type?: RssSubscriptionType
   jpTitle?: string
   mikanTitle?: string
   pinyin?: string
@@ -72,7 +73,8 @@ export interface PreviewAniItem {
   title: string
   reName?: string
   episode?: number
-  size?: string
+  formatSize?: string
+  length?: number
   pubDate?: string
   match?: boolean
   infoHash?: string
@@ -182,14 +184,18 @@ export interface RssSourceSeason {
 
 export interface RssSourceData {
   source?: string
-  rssType?: string
+  rssType?: RssSubscriptionType
   currentSeason?: string
   seasons?: RssSourceSeason[]
   weeks: RssSourceWeek[]
 }
 
+export type RssSourceId = 'mikan' | 'anibt' | 'ag'
+export type RssSubscriptionType = 'mikan' | 'ani-bt' | 'anime-garden' | 'other'
+
 export interface RssSourceGroup {
   id?: string
+  animeKey?: string
   name: string
   rss: string
   bgmId?: string
@@ -198,7 +204,7 @@ export interface RssSourceGroup {
   lastUpdatedAt?: string | number
   groupRegex?: {
     tags?: string[]
-    regexList?: Array<{ label?: string; regex?: string }>
+    regexList?: Array<Array<{ label?: string; regex?: string }>>
   }
   items?: Array<{
     title: string

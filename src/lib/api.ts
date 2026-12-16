@@ -19,6 +19,8 @@ import type {
   PreviewAniResponse,
   RssSourceData,
   RssSourceGroup,
+  RssSourceId,
+  RssSubscriptionType,
   StandbyRssItem,
   TgChatItem,
   TmdbGroupItem,
@@ -152,7 +154,7 @@ export const api = {
     request<string>('api/login', 'POST', { username, password: md5(password) }),
   testIpWhitelist: async () => {
     const res = await fetch('api/testIpWhitelist', { method: 'POST' })
-    return (await res.json()) as ApiResult<boolean>
+    return (await res.json()) as ApiResult<void>
   },
   ping: async (): Promise<string | null> => {
     try {
@@ -169,12 +171,22 @@ export const api = {
   },
   about: () => request<AboutInfo>('api/about', 'POST'),
   jvm: () => request<JvmInfo>('api/jvm', 'POST'),
-  verifyNo: (outTradeNo: string) => request<number>('api/verifyNo', 'POST', { outTradeNo }),
-  stop: (status: 0 | 2) => request<void>(`api/stop?status=${status}`, 'POST'),
+  verifyNo: (outTradeNo: string) => request<void>('api/verifyNo', 'POST', { outTradeNo }),
+  stop: (status: 0 | 1) => request<void>(`api/stop?status=${status}`, 'POST'),
 
   // 订阅
   listAni: () => request<ListAniResponse | AniItem[]>('api/listAni', 'POST'),
-  setAni: (move: boolean, ani: AniItem) => request<void>(`api/setAni?move=${move}`, 'POST', ani),
+  // 旧接口整条保存，先取最新订阅，再合并本次编辑的字段。
+  setAni: async (move: boolean, changes: Pick<AniItem, 'id'> & Partial<AniItem>): Promise<ApiResult<void>> => {
+    const { data } = await api.listAni()
+    const items = Array.isArray(data) ? data : data?.weekList?.flatMap((week) => week.items) || []
+    const current = items.find((item) => item.id === changes.id)
+    if (!current) {
+      toast.error('订阅不存在或已被删除')
+      throw new Error('订阅不存在或已被删除')
+    }
+    return request<void>(`api/setAni?move=${move}`, 'POST', { ...current, ...changes })
+  },
   addAni: (ani: Partial<AniItem>, override = false) =>
     request<void>(`api/addAni?override=${override}`, 'POST', ani, { silent: true }),
   deleteAni: (deleteFiles: boolean, ids: string[]) =>
@@ -239,24 +251,39 @@ export const api = {
   getEmbyViews: (item: NotificationItem) => request<EmbyViewItem[]>('api/getEmbyViews', 'POST', item),
   scrape: (force: boolean, ani: AniItem) => request<void>(`api/scrape?force=${force}`, 'POST', ani),
   playList: (ani: AniItem) => request<PlayItem[]>('api/playList', 'POST', ani),
-  rssToAni: (ani: {
+  rssToAni: async (ani: {
     url: string
     bgmUrl?: string
     subgroup?: string
-    title?: string
-    type?: string
+    type: RssSubscriptionType
+    enable?: boolean
     standbyRssList?: StandbyRssItem[]
-  }) => request<AniItem>('api/rssToAni', 'POST', ani),
+  }) => {
+    const params = new URL(ani.url).searchParams
+    const { type, bgmUrl, subgroup } = ani
+    const needsExplicitBgm = (type === 'ani-bt' && !params.get('bgmId')) ||
+      (type === 'anime-garden' && !params.get('subject'))
+    // 带显式 Bangumi 链接的镜像走通用解析，随后保留实际来源和字幕组名。
+    const response = await request<AniItem>('api/rssToAni', 'POST', {
+      ...ani,
+      type: needsExplicitBgm && bgmUrl ? 'other' : type,
+      subgroup: type === 'mikan' && !bgmUrl ? undefined : subgroup,
+    })
+    if (response.data) {
+      response.data = { ...response.data, type, subgroup: subgroup || response.data.subgroup }
+    }
+    return response
+  },
 
   // 聚合发现
   rssSourceList: (params: {
-    source: 'mikan' | 'anibt' | 'ag'
+    source: RssSourceId
     text?: string
     bgmUrl?: string
     year?: number
     season?: string
   }) => request<RssSourceData>('api/rssSource/list', 'POST', params),
-  rssSourceGroups: (source: 'mikan' | 'anibt' | 'ag', id: string) =>
+  rssSourceGroups: (source: RssSourceId, id: string) =>
     request<RssSourceGroup[]>('api/rssSource/groups', 'POST', { source, id }),
 
   // 下载任务
@@ -264,12 +291,17 @@ export const api = {
 
   // 配置与插件与日志
   config: () => request<AppConfig>('api/config', 'POST'),
-  setConfig: (cfg: AppConfig) => {
-    // 若修改了管理员密码，需先做 MD5 加密再提交，与后端登录校验一致
+  setConfig: async (cfg: Partial<AppConfig>): Promise<ApiResult<void>> => {
     const payload = structuredClone(cfg)
-    const rawPassword = payload.login?.password?.trim()
     if (payload.login) {
-      payload.login.password = rawPassword ? md5(rawPassword) : ''
+      // 旧接口会整体替换 login，单独修改密码时带上服务器当前用户名。
+      const username = payload.login.username?.trim() || (await api.config()).data?.login?.username
+      if (!username) {
+        toast.error('无法读取当前登录名')
+        throw new Error('无法读取当前登录名')
+      }
+      const rawPassword = payload.login.password?.trim()
+      payload.login = { username, password: rawPassword ? md5(rawPassword) : '' }
     }
     return request<void>('api/setConfig', 'POST', payload)
   },

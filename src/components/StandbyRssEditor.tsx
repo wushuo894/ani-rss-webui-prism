@@ -41,7 +41,7 @@ interface StandbyRssEditorProps {
   primarySubgroup?: string
   onPromoteToPrimary?: (index: number) => void
   onChangePrimary?: () => void
-  onImportMatchRules?: (subgroup: string, rules: string[]) => void
+  onImport?: (list: StandbyRssItem[], selected: SelectedRssGroup) => void
   compact?: boolean
 }
 
@@ -67,7 +67,7 @@ export function StandbyRssEditor({
   primarySubgroup = '',
   onPromoteToPrimary,
   onChangePrimary,
-  onImportMatchRules,
+  onImport,
   compact = false,
 }: StandbyRssEditorProps) {
   const [editIndex, setEditIndex] = useState<number>(-1)
@@ -100,6 +100,7 @@ export function StandbyRssEditor({
     setEditIndex(next.length - 1)
   }
 
+  /** RSS 和匹配规则通过同一次草稿更新提交。 */
   const handleSelectStandby = (selected: SelectedRssGroup) => {
     if (primaryUrl && primaryUrl.trim() === selected.url) {
       toast.info('该 RSS 已是当前订阅的主源')
@@ -109,18 +110,17 @@ export function StandbyRssEditor({
       toast.info('该 RSS 已在备用源列表中')
       return
     }
-    onChange([
+    const next = [
       ...value,
       {
         label: selected.subgroup,
         url: selected.url,
         offset: defaultOffset,
       },
-    ])
+    ]
+    if (onImport) onImport(next, selected)
+    else onChange(next)
     setEditIndex(-1)
-    if (selected.matchRules.length > 0 && onImportMatchRules) {
-      onImportMatchRules(selected.subgroup, selected.matchRules)
-    }
     toast.success(`已添加备用源「${selected.subgroup}」`)
   }
 

@@ -13,6 +13,8 @@ import {
 import { toast } from 'sonner'
 import type { AniItem, StandbyRssItem, TmdbGroupItem } from '@/types/ani'
 import { api } from '@/lib/api'
+import { changedFields } from '@/lib/utils'
+import { detectRssType, scopeRssMatchRules } from '@/lib/rss'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog'
@@ -38,6 +40,7 @@ export interface AniDraft {
   tmdbGroupId: string
   tmdbRaw?: AniItem['tmdb']
   url: string
+  type: AniItem['type']
   season: number
   offset: number
   totalEpisodeNumber: number
@@ -90,6 +93,7 @@ function parseReleaseDateParts(ani: AniItem): { year: number; month: number; dat
   }
 }
 
+/** 将后端订阅转换成编辑表单，同时保留原始 TMDB 元数据。 */
 export function buildAniDraft(ani: AniItem): AniDraft {
   const { year, month, date } = parseReleaseDateParts(ani)
   return {
@@ -101,6 +105,7 @@ export function buildAniDraft(ani: AniItem): AniDraft {
     tmdbGroupId: ani.tmdb?.tmdbGroupId || '',
     tmdbRaw: ani.tmdb ? { ...ani.tmdb } : undefined,
     url: ani.url || '',
+    type: ani.type,
     season: ani.season ?? 1,
     offset: ani.offset ?? 0,
     totalEpisodeNumber: ani.totalEpisodeNumber ?? 0,
@@ -138,13 +143,22 @@ export function buildAniDraft(ani: AniItem): AniDraft {
   }
 }
 
+/** 兼容中英文分隔符和小数集号，拒绝无穷值及非十进制输入。 */
+function parseEpisodeList(value: string): Array<number | null> {
+  return value.split(/[,，、\s]+/).filter(Boolean).map((token) => {
+    const number = Number(token)
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token) && Number.isFinite(number) ? number : null
+  })
+}
+
+/** 保存前检查输入，保留用户可以修改的原始文本。 */
+export function hasInvalidEpisodeList(draft: AniDraft): boolean {
+  return parseEpisodeList(draft.notDownloadText).includes(null)
+}
+
+/** 将表单字段映射回后端订阅结构。 */
 export function applyAniDraft(ani: AniItem, draft: AniDraft): AniItem {
-  const notDownload = draft.notDownloadText
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((n) => Number(n))
-    .filter((n) => !Number.isNaN(n))
+  const notDownload = parseEpisodeList(draft.notDownloadText).filter((value) => value !== null)
 
   const pad = (n: number) => String(Math.max(1, n)).padStart(2, '0')
   const releaseDate = `${draft.year}-${pad(draft.month)}-${pad(draft.date)}`
@@ -167,6 +181,7 @@ export function applyAniDraft(ani: AniItem, draft: AniDraft): AniItem {
     themoviedbName: draft.themoviedbName.trim(),
     tmdb: nextTmdb,
     url: draft.url.trim(),
+    type: draft.type,
     season: draft.season,
     offset: draft.offset,
     totalEpisodeNumber: draft.totalEpisodeNumber,
@@ -196,6 +211,11 @@ export function applyAniDraft(ani: AniItem, draft: AniDraft): AniItem {
     upload: draft.upload,
     standbyRssList: normalizeStandbyRssList(draft.standbyRssList),
   }
+}
+
+/** 使用同一份表单基线比较，避免把显示默认值或后来更新的后台字段补写回去。 */
+export function getAniDraftChanges(ani: AniItem, draft: AniDraft): Pick<AniItem, 'id'> & Partial<AniItem> {
+  return { ...changedFields(applyAniDraft(ani, buildAniDraft(ani)), applyAniDraft(ani, draft)), id: ani.id }
 }
 
 function CompactSwitch({
@@ -269,10 +289,13 @@ export function AniFormEditor({
         ova: draft.ova,
       })
       if (res.data) {
+        // 只有剧集仍是同一个 TMDB 条目时，旧剧集组才有效。
+        const tmdbId = res.data.tmdb?.id ? String(res.data.tmdb.id) : draft.tmdbId
         updateDraft({
           themoviedbName: res.data.themoviedbName || draft.themoviedbName,
           title: res.data.themoviedbName || draft.title,
-          tmdbId: res.data.tmdb?.id ? String(res.data.tmdb.id) : draft.tmdbId,
+          tmdbId,
+          tmdbGroupId: tmdbId === draft.tmdbId ? draft.tmdbGroupId : '',
           tmdbRaw: res.data.tmdb ? { ...res.data.tmdb } : draft.tmdbRaw,
         })
         toast.success(`已获取 TMDB 标题：${res.data.themoviedbName || res.data.tmdb?.name || ''}`)
@@ -356,16 +379,14 @@ export function AniFormEditor({
       })
     }
 
-    let nextMatch = draft.match
-    if (selected.matchRules.length > 0) {
-      const prefix = `{{${selected.subgroup}}}:`
-      const filtered = draft.match.filter((it) => !it.startsWith(prefix))
-      nextMatch = [...filtered, ...selected.matchRules.map((r) => `${prefix}${r}`)]
-    }
+    // 用户选择「全部资源」时也要清掉该字幕组之前的限制。
+    const prefix = `{{${selected.subgroup}}}:`
+    const nextMatch = [...draft.match.filter((it) => !it.startsWith(prefix)), ...scopeRssMatchRules(selected.subgroup, selected.matchRules)]
 
     const nextDraft: AniDraft = {
       ...draft,
       url: selected.url,
+      type: selected.type,
       subgroup: selected.subgroup,
       standbyRssList: nextStandby,
       match: nextMatch,
@@ -586,6 +607,7 @@ export function AniFormEditor({
                 </label>
                 <TagListEditor
                   value={draft.match}
+                  regex
                   onChange={(match) => updateDraft({ match })}
                   tone="indigo"
                   placeholder="输入匹配关键词或正则，按回车添加…"
@@ -599,6 +621,7 @@ export function AniFormEditor({
                 </label>
                 <TagListEditor
                   value={draft.exclude}
+                  regex
                   onChange={(exclude) => updateDraft({ exclude })}
                   tone="rose"
                   placeholder="输入排除关键词或正则，按回车添加…"
@@ -608,7 +631,7 @@ export function AniFormEditor({
               </div>
               <div>
                 <label className="mb-1 block text-xs text-[var(--prism-muted)]">
-                  跳过指定集数（逗号分隔，如 0, 12.5）
+                  跳过指定集数（如 0，12.5）
                 </label>
                 <Input
                   value={draft.notDownloadText}
@@ -616,6 +639,7 @@ export function AniFormEditor({
                   placeholder="0, 12.5"
                   className="font-mono"
                 />
+                {hasInvalidEpisodeList(draft) && <p className="mt-1 text-xs text-rose-500">请输入有效的集数，可用逗号或空格分隔。</p>}
               </div>
             </div>
 
@@ -822,6 +846,7 @@ export function AniFormEditor({
             const nextDraft: AniDraft = {
               ...draft,
               url: target.url.trim(),
+              type: URL.canParse(target.url.trim()) ? detectRssType(new URL(target.url.trim())) : draft.type,
               subgroup: target.label.trim() || draft.subgroup,
               offset: target.offset ?? draft.offset,
               standbyRssList: nextList,
@@ -829,10 +854,10 @@ export function AniFormEditor({
             onChange(nextDraft)
             toast.success(`已将「${target.label || '该源'}」设为主 RSS，原主源已移入备用列表`)
           }}
-          onImportMatchRules={(subgroup, rules) => {
-            const prefix = `{{${subgroup}}}:`
+          onImport={(standbyRssList, selected) => {
+            const prefix = `{{${selected.subgroup}}}:`
             const filtered = draft.match.filter((it) => !it.startsWith(prefix))
-            updateDraft({ match: [...filtered, ...rules.map((r) => `${prefix}${r}`)] })
+            updateDraft({ standbyRssList, match: [...filtered, ...scopeRssMatchRules(selected.subgroup, selected.matchRules)] })
           }}
         />
       )}

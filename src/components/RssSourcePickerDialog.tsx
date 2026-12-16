@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Check, Loader2, Plus, Repeat, Search, Sparkles } from 'lucide-react'
-import type { RssSourceAnime, RssSourceGroup } from '@/types/ani'
+import type { RssSourceAnime, RssSourceGroup, RssSourceId, RssSubscriptionType } from '@/types/ani'
 import { api, proxyImage } from '@/lib/api'
+import { getRssMatchRules, RSS_SUBSCRIPTION_TYPES } from '@/lib/rss'
+import { RssMatchSelect } from '@/components/RssMatchSelect'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -9,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-export type PickerSource = 'anibt' | 'mikan' | 'ag'
+export type PickerSource = RssSourceId
 
 export const PICKER_SOURCES: Array<{ id: PickerSource; label: string }> = [
   { id: 'anibt', label: 'AniBT' },
@@ -20,6 +22,7 @@ export const PICKER_SOURCES: Array<{ id: PickerSource; label: string }> = [
 export interface SelectedRssGroup {
   url: string
   subgroup: string
+  type: RssSubscriptionType
   matchRules: string[]
   keepOldAsStandby?: boolean
 }
@@ -83,10 +86,12 @@ export function RssSourcePickerDialog({
   const [groups, setGroups] = useState<RssSourceGroup[]>([])
   const [groupsLoading, setGroupsLoading] = useState(false)
   const [keepOldAsStandby, setKeepOldAsStandby] = useState(false)
+  const [matchChoices, setMatchChoices] = useState<Record<string, number>>({})
 
   const loadGroups = async (src: PickerSource, anime: RssSourceAnime) => {
     setSelectedAnime(anime)
     setGroups([])
+    setMatchChoices({})
     setGroupsLoading(true)
     try {
       const res = await api.rssSourceGroups(src, anime.id)
@@ -203,18 +208,16 @@ export function RssSourcePickerDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialSource, aniTitle, mikanTitle, bgmUrl, primaryUrl])
 
+  /** 将所选 RSS 和同一组匹配条件一起交给编辑表单。 */
   const handleChoose = (group: RssSourceGroup) => {
     const url = (group.rss || '').trim()
     if (!url) return
     const subgroup = (group.name || '').trim() || '未知字幕组'
-    const matchRules = (group.groupRegex?.regexList || [])
-      .map((r) => (r.regex || '').trim())
-      .filter(Boolean)
-
     onSelect({
       url,
       subgroup,
-      matchRules,
+      type: RSS_SUBSCRIPTION_TYPES[source],
+      matchRules: getRssMatchRules(group, matchChoices[group.rss] ?? -1),
       keepOldAsStandby: mode === 'primary' ? keepOldAsStandby : undefined,
     })
 
@@ -386,6 +389,13 @@ export function RssSourcePickerDialog({
                             <div className="mt-1 truncate text-[11px] text-[var(--prism-muted)]">
                               最新：{g.items[0].title}
                             </div>
+                          )}
+                          {!disabled && (
+                            <RssMatchSelect
+                              group={g}
+                              value={matchChoices[g.rss] ?? -1}
+                              onChange={(value) => setMatchChoices((prev) => ({ ...prev, [g.rss]: value }))}
+                            />
                           )}
                         </div>
                         <button
