@@ -50,6 +50,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
+import { MarkdownView } from '@/components/ui/markdown-view'
 import { NumberInput } from '@/components/ui/number-input'
 import { Textarea } from '@/components/ui/textarea'
 import { TagListEditor } from '@/components/ui/tag-list-editor'
@@ -1973,8 +1974,8 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                               <ExternalLink className="h-3 w-3" />
                             </a>
                           </div>
-                          <div className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/60 p-3 font-mono text-[11px] leading-relaxed text-[var(--prism-text)]">
-                            {aboutInfo.markdownBody}
+                          <div className="max-h-72 overflow-y-auto rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/60 p-3.5">
+                            <MarkdownView content={aboutInfo.markdownBody} />
                           </div>
                         </div>
                       )}
