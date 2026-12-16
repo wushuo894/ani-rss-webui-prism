@@ -74,6 +74,7 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
   const [draft, setDraft] = useState<AniDraft | null>(null)
   const editingBase = useRef<AniItem | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     if (!ani) {
@@ -240,8 +241,15 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
 
   return (
     <Dialog open={Boolean(ani)} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent>
-        <DialogTitle className="sr-only">{ani.title}</DialogTitle>
+      <SheetContent
+        onOpenAutoFocus={(event) => {
+          // 打开详情时聚焦标题，避免焦点落到更换封面按钮并触发提示。
+          const title = titleRef.current
+          if (!title) return
+          event.preventDefault()
+          title.focus({ preventScroll: true })
+        }}
+      >
         <DialogDescription className="sr-only">番剧详情、剧集播放与订阅配置</DialogDescription>
 
         {/* 封面环境光头部 */}
@@ -266,7 +274,7 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
                   type="button"
                   onClick={() => setCoverOpen(true)}
                   aria-label="更换封面"
-                  className="absolute right-1.5 bottom-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-black/65 text-white opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:bg-indigo-500"
+                  className="absolute right-1.5 bottom-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-black/65 text-white opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:bg-indigo-500 focus-visible:opacity-100"
                 >
                   <ImageIcon className="h-3.5 w-3.5" />
                 </button>
@@ -275,7 +283,13 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
 
             <div className="min-w-0 flex-1 pt-0.5">
               <div className="flex items-start justify-between gap-2">
-                <h2 className="line-clamp-2 text-lg font-semibold leading-snug">{ani.title}</h2>
+                <DialogTitle
+                  ref={titleRef}
+                  tabIndex={-1}
+                  className="line-clamp-2 text-lg font-semibold leading-snug outline-none"
+                >
+                  {ani.title}
+                </DialogTitle>
                 <button
                   type="button"
                   onClick={onClose}
