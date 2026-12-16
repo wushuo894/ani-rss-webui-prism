@@ -493,13 +493,6 @@ export function AniFormEditor({
                   onChange={(e) => updateDraft({ title: e.target.value })}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs text-[var(--prism-muted)]">字幕组</label>
-                <Input
-                  value={draft.subgroup}
-                  onChange={(e) => updateDraft({ subgroup: e.target.value })}
-                />
-              </div>
               <div className="sm:col-span-2">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs text-[var(--prism-muted)]">TMDB 条目</label>
@@ -552,10 +545,14 @@ export function AniFormEditor({
                   className="font-mono"
                 />
               </div>
-              <div className="sm:col-span-2">
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs text-[var(--prism-muted)]">主 RSS 链接</label>
-                  <div className="flex items-center gap-1 rounded-lg border border-[var(--prism-border)] bg-[var(--prism-surface)] p-0.5">
+              {/* 主 RSS 与字幕组组合块 */}
+              <div className="space-y-2.5 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface)]/70 p-3 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--prism-text)]">
+                    <Rss className="h-3.5 w-3.5 text-indigo-400" />
+                    <span>主RSS</span>
+                  </div>
+                  <div className="flex items-center gap-1 rounded-lg border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/70 p-0.5">
                     <span className="px-1.5 text-[10px] text-[var(--prism-muted)]">更换源</span>
                     {PICKER_SOURCES.map((src) => (
                       <button
@@ -572,11 +569,24 @@ export function AniFormEditor({
                     ))}
                   </div>
                 </div>
-                <Input
-                  value={draft.url}
-                  onChange={(e) => updateDraft({ url: e.target.value })}
-                  className="font-mono"
-                />
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                  <div className="sm:col-span-8">
+                    <label className="mb-1 block text-[11px] text-[var(--prism-muted)]">主 RSS 链接</label>
+                    <Input
+                      value={draft.url}
+                      onChange={(e) => updateDraft({ url: e.target.value })}
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="mb-1 block text-[11px] text-[var(--prism-muted)]">字幕组</label>
+                    <Input
+                      value={draft.subgroup}
+                      onChange={(e) => updateDraft({ subgroup: e.target.value })}
+                      placeholder="例如 LoliHouse"
+                    />
+                  </div>
+                </div>
               </div>
               <div>
                 <label className="mb-1 block text-xs text-[var(--prism-muted)]">季度 (Season)</label>

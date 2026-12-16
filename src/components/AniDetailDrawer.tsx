@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ChevronDown,
   Copy,
   ExternalLink,
   Eye,
@@ -19,6 +20,7 @@ import {
   Star,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { AniItem, PlayItem } from '@/types/ani'
@@ -37,6 +39,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, SheetContent } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { HintTooltip } from '@/components/ui/tooltip'
 
@@ -361,18 +364,55 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
               立即刷新
             </Button>
 
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy === 'scrape'}
-              onClick={() => handleScrape(false)}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              刮削元数据
-            </Button>
-            <Button variant="warning-soft" size="sm" disabled={busy === 'scrape'} onClick={() => handleScrape(true)}>
-              强制刮削
-            </Button>
+            {/* 刮削元数据 / 强制刮削融合按钮 */}
+            <div className="inline-flex items-center">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy === 'scrape'}
+                onClick={() => handleScrape(false)}
+                className="rounded-r-none border-r-0 pr-2.5"
+              >
+                {busy === 'scrape' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                刮削元数据
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy === 'scrape'}
+                    aria-label="更多刮削选项"
+                    className="rounded-l-none border-l border-[var(--prism-border)] px-2"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5 text-[var(--prism-muted)]" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem onSelect={() => handleScrape(false)}>
+                    <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+                    <div>
+                      <div className="font-medium">刮削元数据</div>
+                      <div className="text-[10px] text-[var(--prism-muted)]">仅补全缺失的 NFO 与海报</div>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => handleScrape(true)}
+                    className="text-amber-400 data-[highlighted]:bg-amber-500/15 data-[highlighted]:text-amber-300"
+                  >
+                    <Zap className="h-3.5 w-3.5 shrink-0" />
+                    <div>
+                      <div className="font-medium">强制刮削</div>
+                      <div className="text-[10px] text-amber-400/75">重新拉取并覆盖已有元数据</div>
+                    </div>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
 
             {ani.bgmUrl && (
               <>

@@ -47,6 +47,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
 import { NumberInput } from '@/components/ui/number-input'
 import { Textarea } from '@/components/ui/textarea'
@@ -58,6 +59,7 @@ import {
 } from '@/components/NotificationEditorDialog'
 import { ProxySettingsPanel } from '@/components/ProxySettingsPanel'
 import { DownloadSettingsPanel } from '@/components/DownloadSettingsPanel'
+import { PluginMarketPanel } from '@/components/PluginMarketPanel'
 
 export type SettingsSection =
   | 'general'
@@ -231,7 +233,6 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   const [section, setSection] = useState<SettingsSection>(initialSection)
   const [restartingMsg, setRestartingMsg] = useState('')
   const [serviceAction, setServiceAction] = useState(false)
-  const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const backupInputRef = useRef<HTMLInputElement | null>(null)
   const [updatingTrackers, setUpdatingTrackers] = useState(false)
   const [importingBackup, setImportingBackup] = useState(false)
@@ -239,6 +240,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   const [bgmMeLoading, setBgmMeLoading] = useState(false)
   const [bgmMe, setBgmMe] = useState<BgmMeInfo | null>(null)
   const [bgmMeError, setBgmMeError] = useState('')
+  const [startingBgmOauth, setStartingBgmOauth] = useState(false)
 
   useEffect(() => {
     setSection(initialSection)
@@ -295,8 +297,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     enabled: section === 'plugins',
   })
   const [pluginOp, setPluginOp] = useState('')
-  const [pluginTag, setPluginTag] = useState('all')
-  const [pluginSearch, setPluginSearch] = useState('')
+  const [pluginsRefreshing, setPluginsRefreshing] = useState(false)
   const [needRestart, setNeedRestart] = useState(false)
 
   // 日志
@@ -329,21 +330,6 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     enabled: section === 'about',
   })
   const [verifyingDonate, setVerifyingDonate] = useState(false)
-
-  const filteredPlugins = useMemo(() => {
-    const q = pluginSearch.trim().toLowerCase()
-    const list = pluginSource?.plugins || []
-    return list
-      .filter((p) => {
-        if (pluginTag === '__installed__' && !p.installed) return false
-        if (pluginTag !== 'all' && pluginTag !== '__installed__' && !(p.tags || []).includes(pluginTag)) {
-          return false
-        }
-        if (!q) return true
-        return `${p.name} ${p.description || ''} ${p.author || ''}`.toLowerCase().includes(q)
-      })
-      .sort((a, b) => Number(Boolean(b.installed)) - Number(Boolean(a.installed)))
-  }, [pluginSource, pluginTag, pluginSearch])
 
   const filteredLogs = useMemo(() => {
     const q = logKeyword.trim().toLowerCase()
@@ -440,6 +426,40 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     }
   }
 
+  /** 先保存 Bangumi OAuth 配置，再打开官方授权页 */
+  const handleStartBgmOauth = async () => {
+    if (!cfg) return
+    const appId = (cfg.bgmAppID || '').trim()
+    const appSecret = (cfg.bgmAppSecret || '').trim()
+    const redirectUri = (cfg.bgmRedirectUri || '').trim() || `${getBaseUrl()}bgm-oauth-callback`
+    if (!appId || !appSecret) {
+      toast.warning('请先填写 App ID 与 App Secret')
+      return
+    }
+    setStartingBgmOauth(true)
+    try {
+      const nextPatch: Partial<AppConfig> = {
+        bgmApi: cfg.bgmApi,
+        bgmTokenType: 'AUTO',
+        bgmAppID: appId,
+        bgmAppSecret: appSecret,
+        bgmRedirectUri: redirectUri,
+      }
+      await api.setConfig(nextPatch)
+      if (!cfg.bgmRedirectUri) {
+        updateCfg('bgmRedirectUri', redirectUri)
+      }
+      if (configBaseline.current) {
+        configBaseline.current = { ...configBaseline.current, ...nextPatch }
+      }
+      const url = `https://bgm.tv/oauth/authorize?client_id=${encodeURIComponent(appId)}&response_type=code&redirect_uri=${encodeURI(redirectUri)}`
+      window.open(url, '_blank', 'noopener,noreferrer')
+      toast.info('已打开 Bangumi 授权页面，完成授权后可点击「查看授权状态」确认')
+    } finally {
+      setStartingBgmOauth(false)
+    }
+  }
+
   const handleAddNotification = async () => {
     setCreatingNotify(true)
     try {
@@ -518,6 +538,18 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     }
   }
 
+  const handleRefreshPlugins = async () => {
+    if (pluginsRefreshing) return
+    setPluginsRefreshing(true)
+    try {
+      const res = await api.plugins(true)
+      queryClient.setQueryData(['plugins'], res.data)
+      toast.success('插件源已刷新')
+    } finally {
+      setPluginsRefreshing(false)
+    }
+  }
+
   const handleUploadPlugin = async (file: File) => {
     setPluginOp('__upload__')
     try {
@@ -527,7 +559,6 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
       refetchPlugins()
     } finally {
       setPluginOp('')
-      if (uploadInputRef.current) uploadInputRef.current.value = ''
     }
   }
 
@@ -1054,15 +1085,133 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                 </Button>
               }
             >
+              {/* 接口地址与授权方式 */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Bangumi Access Token" className="sm:col-span-2">
-                  <PasswordBox
-                    value={cfg.bgmToken || ''}
-                    mono
-                    placeholder="在 next.bgm.tv/demo/access-token 生成"
-                    onChange={(v) => updateCfg('bgmToken', v)}
+                <Field label="Bangumi API 地址">
+                  <Input
+                    value={cfg.bgmApi || ''}
+                    onChange={(e) => updateCfg('bgmApi', e.target.value)}
+                    placeholder="https://api.bgm.tv"
+                    className="font-mono"
                   />
                 </Field>
+                <Field label="Token 获取方式">
+                  <Tabs
+                    value={cfg.bgmTokenType === 'AUTO' ? 'AUTO' : 'INPUT'}
+                    onValueChange={(v) => {
+                      updateCfg('bgmTokenType', v)
+                      if (v === 'AUTO' && !cfg.bgmRedirectUri) {
+                        updateCfg('bgmRedirectUri', `${getBaseUrl()}bgm-oauth-callback`)
+                      }
+                    }}
+                  >
+                    <TabsList className="grid h-9 w-full grid-cols-2 items-stretch">
+                      <TabsTrigger value="INPUT" className="h-full py-0">手动输入</TabsTrigger>
+                      <TabsTrigger value="AUTO" className="h-full py-0">自动获取 (OAuth)</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </Field>
+              </div>
+
+              {/* 手动输入 Access Token */}
+              {(cfg.bgmTokenType || 'INPUT') !== 'AUTO' ? (
+                <div className="rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/40 p-3.5">
+                  <Field label="Bangumi Access Token">
+                    <PasswordBox
+                      value={cfg.bgmToken || ''}
+                      mono
+                      placeholder="ABCDEFGHIJKLMNOPQRS"
+                      onChange={(v) => updateCfg('bgmToken', v)}
+                    />
+                    <p className="mt-1.5 text-[11px] text-[var(--prism-muted)]">
+                      你可以在{' '}
+                      <a
+                        href="https://next.bgm.tv/demo/access-token"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-indigo-400 underline-offset-2 hover:underline"
+                      >
+                        next.bgm.tv/demo/access-token
+                      </a>{' '}
+                      生成一个 Access Token
+                    </p>
+                  </Field>
+                </div>
+              ) : (
+                /* OAuth 自动授权（支持 Token 自动续期） */
+                <div className="space-y-3 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/40 p-3.5">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field label="App ID">
+                      <Input
+                        value={cfg.bgmAppID || ''}
+                        onChange={(e) => updateCfg('bgmAppID', e.target.value)}
+                        placeholder="bgm123456789"
+                        className="font-mono"
+                      />
+                    </Field>
+                    <Field label="App Secret">
+                      <PasswordBox
+                        value={cfg.bgmAppSecret || ''}
+                        mono
+                        placeholder="abcdefghijklm"
+                        onChange={(v) => updateCfg('bgmAppSecret', v)}
+                      />
+                    </Field>
+                    <Field label="回调地址" className="sm:col-span-2">
+                      <div className="flex gap-2">
+                        <Input
+                          value={cfg.bgmRedirectUri || `${getBaseUrl()}bgm-oauth-callback`}
+                          onChange={(e) => updateCfg('bgmRedirectUri', e.target.value)}
+                          placeholder={`${getBaseUrl()}bgm-oauth-callback`}
+                          className="font-mono"
+                        />
+                        <HintTooltip content="重置为当前站点回调地址">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => updateCfg('bgmRedirectUri', `${getBaseUrl()}bgm-oauth-callback`)}
+                            className="h-9 shrink-0"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            重置
+                          </Button>
+                        </HintTooltip>
+                      </div>
+                    </Field>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--prism-border)]/70 pt-3">
+                    <p className="text-[11px] text-[var(--prism-muted)]">
+                      自动获取可实现 Token 自动续期，请先前往{' '}
+                      <a
+                        href="https://bgm.tv/dev/app"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-indigo-400 underline-offset-2 hover:underline"
+                      >
+                        Bangumi 开发者平台
+                      </a>{' '}
+                      创建应用
+                    </p>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={startingBgmOauth || !cfg.bgmAppID?.trim() || !cfg.bgmAppSecret?.trim()}
+                      onClick={handleStartBgmOauth}
+                    >
+                      {startingBgmOauth ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      )}
+                      获取授权
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* 封面清晰度与日文原名 */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label="封面图清晰度">
                   <SelectBox
                     value={cfg.bgmImageSize || 'large'}
@@ -1074,13 +1223,27 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                     ]}
                   />
                 </Field>
-                <div className="pt-5">
+                <div className="sm:pt-5">
                   <SwitchRow
                     label="优先使用日文原名"
                     checked={Boolean(cfg.bgmJpName)}
                     onChange={(v) => updateCfg('bgmJpName', v)}
                   />
                 </div>
+              </div>
+
+              {/* Emby/Jellyfin 自动点格子提示条 */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/40 px-3.5 py-2.5 text-[11px] text-[var(--prism-muted)]">
+                <span>配置 Bangumi Token 后，可在 Emby / Jellyfin 观影时自动同步观看进度</span>
+                <a
+                  href="https://docs.wushuo.top/config/basic/other#emby-webhook"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 font-medium text-indigo-400 hover:underline"
+                >
+                  支持自动点格子
+                  <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
             </SectionCard>
           </>
@@ -1298,7 +1461,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
               </div>
             </SectionCard>
 
-            <SectionCard title="IP 白名单与 API 密钥" desc="白名单内 IP 可免密访问；API Key 用于 ICS 日历与外部调用">
+            <SectionCard title="IP 白名单" desc="白名单内 IP 可免密访问管理界面">
               <SwitchRow
                 label="启用免密 IP 白名单"
                 checked={Boolean(cfg.ipWhitelist)}
@@ -1310,36 +1473,54 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                   value={cfg.ipWhitelistStr || ''}
                   onChange={(e) => updateCfg('ipWhitelistStr', e.target.value)}
                   placeholder="127.0.0.1&#10;192.168.1.*"
-                  
                 />
               </Field>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="API Key">
-                  <div className="flex gap-1.5">
+            </SectionCard>
+
+            <SectionCard title="API 与日历订阅" desc="用于外部接口调用及在日历应用中订阅 ICS 追番日程">
+              <div className="space-y-3">
+                <Field label="API Key" desc="留空将禁用基于 API Key 的免登录接口与 ICS 订阅">
+                  <div className="flex gap-2">
                     <Input
                       value={cfg.apiKey || ''}
                       onChange={(e) => updateCfg('apiKey', e.target.value)}
+                      placeholder="输入或粘贴自定义 API Key"
                       className="font-mono"
                     />
-                    <button
-                      type="button"
-                      onClick={() => cfg.apiKey && copyText(cfg.apiKey, ' API Key')}
-                      className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] text-[var(--prism-muted)] hover:text-[var(--prism-text)]"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                    </button>
+                    <HintTooltip content="复制 API Key">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        disabled={!cfg.apiKey}
+                        onClick={() => cfg.apiKey && copyText(cfg.apiKey, ' API Key')}
+                        aria-label="复制 API Key"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </Button>
+                    </HintTooltip>
                   </div>
                 </Field>
-                <Field label="ICS 追番日历订阅地址">
-                  <div className="flex gap-1.5">
-                    <Input readOnly value={icsUrl} className="font-mono opacity-80" />
-                    <button
-                      type="button"
-                      onClick={() => icsUrl && copyText(icsUrl, '日历订阅地址')}
-                      className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] text-[var(--prism-muted)] hover:text-[var(--prism-text)]"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                    </button>
+                <Field label="ICS 追番日历订阅地址" desc="可添加至 Apple 日历、Google Calendar、Outlook 等支持 ICS 订阅的应用">
+                  <div className="flex gap-2">
+                    <Input
+                      readOnly
+                      value={icsUrl}
+                      placeholder="请先配置 API Key"
+                      className="font-mono opacity-85"
+                    />
+                    <HintTooltip content="复制日历订阅地址">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        disabled={!icsUrl}
+                        onClick={() => icsUrl && copyText(icsUrl, '日历订阅地址')}
+                        aria-label="复制日历订阅地址"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </Button>
+                    </HintTooltip>
                   </div>
                 </Field>
               </div>
@@ -1349,153 +1530,20 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
 
         {/* 8. 插件市场 */}
         {section === 'plugins' && (
-          <div className="space-y-4">
-            {needRestart && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs">
-                <span className="text-amber-300">插件变更需重启 ANI-RSS 后生效</span>
-                <button
-                  type="button"
-                  disabled={serviceAction}
-                  onClick={() => handleRestart()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 font-medium text-black hover:bg-amber-400"
-                >
-                  <RotateCw className="h-3.5 w-3.5" />
-                  立即重启
-                </button>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--prism-border)] bg-[var(--prism-surface)] p-3">
-              <div className="flex flex-wrap items-center gap-1">
-                {['all', '__installed__', ...(pluginSource?.tags || [])].map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setPluginTag(t)}
-                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                      pluginTag === t
-                        ? 'bg-indigo-500 text-white'
-                        : 'bg-[var(--prism-surface-2)] text-[var(--prism-muted)] hover:text-[var(--prism-text)]'
-                    }`}
-                  >
-                    {t === 'all' ? '全部' : t === '__installed__' ? '已安装' : t}
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="w-44 shrink-0">
-                  <Input
-                    value={pluginSearch}
-                    onChange={(e) => setPluginSearch(e.target.value)}
-                    placeholder="搜索插件…"
-                    className="h-8"
-                  />
-                </div>
-                <input
-                  ref={uploadInputRef}
-                  type="file"
-                  accept=".jar"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    if (file) handleUploadPlugin(file)
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={Boolean(pluginOp)}
-                  onClick={() => uploadInputRef.current?.click()}
-                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-2.5 text-xs font-medium hover:border-indigo-500/45 disabled:opacity-50"
-                >
-                  <Upload className="h-3.5 w-3.5 shrink-0" />
-                  上传 JAR
-                </button>
-                <button
-                  type="button"
-                  disabled={Boolean(pluginOp)}
-                  onClick={handleUpdateAllPlugins}
-                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl bg-indigo-500/15 px-2.5 text-xs font-medium text-indigo-400 hover:bg-indigo-500/25 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${pluginOp === '__all__' ? 'animate-spin' : ''}`} />
-                  全部更新
-                </button>
-              </div>
-            </div>
-
-            {pluginsLoading ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="h-36 animate-pulse rounded-2xl bg-[var(--prism-surface)]" />
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {filteredPlugins.map((p) => (
-                  <div
-                    key={p.filename}
-                    className="flex flex-col justify-between rounded-2xl border border-[var(--prism-border)] bg-[var(--prism-surface)] p-4"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-sm font-semibold">{p.name}</span>
-                            <span className="shrink-0 rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-400">
-                              {p.type}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 truncate text-[11px] text-[var(--prism-muted)]">
-                            @{p.author || 'community'}
-                          </div>
-                          <div className="mt-0.5 font-mono text-[11px] text-[var(--prism-muted)]">
-                            v{p.version}
-                            {p.minVersion ? ` · ≥ ${p.minVersion}` : ''}
-                          </div>
-                        </div>
-                        {p.installed && (
-                          <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
-                            已安装
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--prism-muted)]">
-                        {p.description || '暂无简介'}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-end gap-2 border-t border-[var(--prism-border)] pt-3">
-                      {p.installed && (
-                        <button
-                          type="button"
-                          disabled={Boolean(pluginOp)}
-                          onClick={() => handleDeletePlugin(p)}
-                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 text-xs text-rose-400 hover:bg-rose-500/20 disabled:opacity-50"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          卸载
-                        </button>
-                      )}
-                      {p.owner && p.repo && (
-                        <button
-                          type="button"
-                          disabled={Boolean(pluginOp) || p.compatible === false}
-                          onClick={() => handleInstallPlugin(p)}
-                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-indigo-500 px-3 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
-                        >
-                          {pluginOp === p.filename ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Download className="h-3 w-3" />
-                          )}
-                          {p.hasUpdate ? '更新' : p.installed ? '重装' : '安装'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <PluginMarketPanel
+            pluginSource={pluginSource}
+            loading={pluginsLoading}
+            refreshing={pluginsRefreshing}
+            pluginOp={pluginOp}
+            needRestart={needRestart}
+            serviceAction={serviceAction}
+            onInstall={handleInstallPlugin}
+            onDelete={handleDeletePlugin}
+            onUpdateAll={handleUpdateAllPlugins}
+            onUpload={handleUploadPlugin}
+            onRefresh={handleRefreshPlugins}
+            onRestart={() => handleRestart()}
+          />
         )}
 
         {/* 9. 运行日志 */}
@@ -1564,12 +1612,12 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                           ? 'text-zinc-500'
                           : 'text-sky-400'
                   return (
-                    <div key={`${log.ts}-${i}`} className="border-b border-white/5 py-1 break-all">
+                    <div key={`${log.ts}-${i}`} className="border-b border-white/5 py-1.5 break-words">
                       <span className="mr-2 text-zinc-500">
                         {new Date(log.ts).toLocaleTimeString('zh-CN', { hour12: false })}
                       </span>
                       <span className={`mr-2 font-semibold ${color}`}>[{log.level}]</span>
-                      <span className="text-zinc-200">{log.message}</span>
+                      <span className="whitespace-pre-wrap text-zinc-200">{log.message}</span>
                     </div>
                   )
                 })

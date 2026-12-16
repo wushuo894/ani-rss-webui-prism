@@ -380,7 +380,12 @@ export interface AppConfig {
   tmdbId?: boolean
   tmdbIdPlexMode?: boolean
   tmdbRomaji?: boolean
+  bgmApi?: string
+  bgmTokenType?: 'INPUT' | 'AUTO' | string
   bgmToken?: string
+  bgmAppID?: string
+  bgmAppSecret?: string
+  bgmRedirectUri?: string
   bgmJpName?: boolean
   bgmImageSize?: string
 

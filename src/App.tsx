@@ -14,8 +14,21 @@ import { HomePage } from '@/pages/HomePage'
 import { DiscoverPage } from '@/pages/DiscoverPage'
 import { DownloadsPage } from '@/pages/DownloadsPage'
 import { SettingsPage, type SettingsSection } from '@/pages/SettingsPage'
+import { BgmOauthCallbackPage } from '@/pages/BgmOauthCallbackPage'
+
+function isBgmOauthCallbackPath(): boolean {
+  return /\/bgm-oauth-callback(?:\.html)?\/?$/.test(window.location.pathname)
+}
 
 export function App() {
+  useTheme()
+  if (isBgmOauthCallbackPath()) {
+    return <BgmOauthCallbackPage />
+  }
+  return <MainApp />
+}
+
+function MainApp() {
   const queryClient = useQueryClient()
   const { theme, toggleTheme } = useTheme()
 

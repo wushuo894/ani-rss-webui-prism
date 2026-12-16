@@ -11,6 +11,7 @@ const badgeVariants = cva(
         muted: 'border border-[var(--prism-border)] bg-[var(--prism-surface)] text-[var(--prism-muted)]',
         primary: 'bg-indigo-500/15 text-indigo-400',
         'primary-solid': 'bg-indigo-500 text-white',
+        info: 'bg-sky-500/15 text-sky-400',
         success: 'bg-emerald-500/15 text-emerald-400',
         warning: 'bg-amber-500/15 text-amber-400',
         danger: 'bg-rose-500/15 text-rose-400',

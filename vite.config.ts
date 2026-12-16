@@ -38,6 +38,10 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, 'index.html'),
+        bgmOauthCallback: path.resolve(import.meta.dirname, 'bgm-oauth-callback.html'),
+      },
       output: {
         codeSplitting: {
           groups: [
