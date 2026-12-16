@@ -49,6 +49,17 @@
   background: rgba(148, 163, 184, 0.45);
 }
 
+/* 隐藏页面和指定容器的滚动条，保留原有滚动行为。 */
+html,
+.hide-scrollbar {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Calendar,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Hash,
   LayoutGrid,
   List,
@@ -84,6 +86,45 @@ export function HomePage({
     () => aniList.filter((item) => item.enable && item.week === todayWeek),
     [aniList, todayWeek],
   )
+  const showTodayList = !loading && todayList.length > 0 && !batchMode
+  const todayListRef = useRef<HTMLDivElement>(null)
+  const [todayScrollDirection, setTodayScrollDirection] = useState<'next' | 'start' | null>(null)
+
+  // 列表溢出时才显示按钮，滚动到底后用同一个按钮返回开头。
+  useEffect(() => {
+    const list = todayListRef.current
+    if (!showTodayList || !list) return
+
+    const updateScrollDirection = () => {
+      const maxScroll = list.scrollWidth - list.clientWidth
+      if (maxScroll <= 1) {
+        setTodayScrollDirection(null)
+        return
+      }
+      setTodayScrollDirection(list.scrollLeft >= maxScroll - 1 ? 'start' : 'next')
+    }
+
+    const resizeObserver = new ResizeObserver(updateScrollDirection)
+    resizeObserver.observe(list)
+    list.addEventListener('scroll', updateScrollDirection, { passive: true })
+    return () => {
+      resizeObserver.disconnect()
+      list.removeEventListener('scroll', updateScrollDirection)
+    }
+  }, [showTodayList, todayList.length])
+
+  /** 每次向右滚动接近一屏，保留少量重叠以便定位。 */
+  const scrollTodayList = () => {
+    const list = todayListRef.current
+    if (!list) return
+
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    if (todayScrollDirection === 'start') {
+      list.scrollTo({ left: 0, behavior })
+    } else {
+      list.scrollBy({ left: Math.max(1, list.clientWidth - 48), behavior })
+    }
+  }
 
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase()
@@ -171,7 +212,7 @@ export function HomePage({
   return (
     <div className="space-y-6">
       {/* 今日放送剧场横幅 */}
-      {!loading && todayList.length > 0 && !batchMode && (
+      {showTodayList && (
         <section>
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -186,49 +227,64 @@ export function HomePage({
             </span>
           </div>
 
-          <div className="-mt-1 flex gap-3 overflow-x-auto pt-1 pb-2">
-            {todayList.map((ani) => {
-              const cover = resolveCoverUrl(ani)
-              const total = ani.totalEpisodeNumber || 0
-              const pct = total > 0 ? Math.min(100, Math.round((ani.currentEpisodeNumber / total) * 100)) : 0
-              return (
-                <button
-                  key={ani.id}
-                  type="button"
-                  onClick={() => onSelectAni(ani)}
-                  className="group relative flex w-72 shrink-0 cursor-pointer items-center gap-3.5 overflow-hidden rounded-2xl border border-[var(--prism-border)] bg-[var(--prism-surface)] p-3 text-left transition hover:-translate-y-0.5 hover:border-indigo-500/45"
-                >
-                  <img
-                    src={cover}
-                    alt=""
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-15 blur-2xl transition group-hover:opacity-25"
-                  />
-                  <img
-                    src={cover}
-                    alt={ani.title}
-                    className="relative h-20 w-14 shrink-0 rounded-lg object-cover shadow-md"
-                  />
-                  <div className="relative min-w-0 flex-1">
-                    <div className="line-clamp-2 text-xs font-semibold leading-snug">{ani.title}</div>
-                    <div className="mt-1 truncate text-[11px] text-[var(--prism-muted)]">
-                      第 {ani.season} 季 · {ani.subgroup || '默认'}
-                    </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--prism-surface-2)]">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400"
-                          style={{ width: `${pct}%` }}
-                        />
+          <div className="relative -mt-1">
+            <div id="today-airing-list" ref={todayListRef} className="hide-scrollbar flex gap-3 overflow-x-auto pt-1 pb-2">
+              {todayList.map((ani) => {
+                const cover = resolveCoverUrl(ani)
+                const total = ani.totalEpisodeNumber || 0
+                const pct = total > 0 ? Math.min(100, Math.round((ani.currentEpisodeNumber / total) * 100)) : 0
+                return (
+                  <button
+                    key={ani.id}
+                    type="button"
+                    onClick={() => onSelectAni(ani)}
+                    className="group relative flex w-72 shrink-0 cursor-pointer items-center gap-3.5 overflow-hidden rounded-2xl border border-[var(--prism-border)] bg-[var(--prism-surface)] p-3 text-left transition hover:-translate-y-0.5 hover:border-indigo-500/45"
+                  >
+                    <img
+                      src={cover}
+                      alt=""
+                      aria-hidden
+                      className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-15 blur-2xl transition group-hover:opacity-25"
+                    />
+                    <img
+                      src={cover}
+                      alt={ani.title}
+                      className="relative h-20 w-14 shrink-0 rounded-lg object-cover shadow-md"
+                    />
+                    <div className="relative min-w-0 flex-1">
+                      <div className="line-clamp-2 text-xs font-semibold leading-snug">{ani.title}</div>
+                      <div className="mt-1 truncate text-[11px] text-[var(--prism-muted)]">
+                        第 {ani.season} 季 · {ani.subgroup || '默认'}
                       </div>
-                      <span className="font-mono text-[10px] tabular-nums text-[var(--prism-muted)]">
-                        {ani.currentEpisodeNumber}/{total || '?'}
-                      </span>
+                      <div className="mt-2 flex items-center gap-2">
+                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--prism-surface-2)]">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-[10px] tabular-nums text-[var(--prism-muted)]">
+                          {ani.currentEpisodeNumber}/{total || '?'}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                </button>
-              )
-            })}
+                  </button>
+                )
+              })}
+            </div>
+            {todayScrollDirection && (
+              <button
+                type="button"
+                aria-controls="today-airing-list"
+                aria-label={todayScrollDirection === 'start' ? '回到今日放送开头' : '向右滚动今日放送'}
+                onClick={scrollTodayList}
+                className="absolute top-1/2 right-2 z-10 flex size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[var(--prism-border)] bg-[var(--prism-surface)]/60 text-[var(--prism-text)] shadow-lg backdrop-blur-sm transition-colors hover:bg-[var(--prism-surface)]/75 focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:outline-none"
+              >
+                {todayScrollDirection === 'start'
+                  ? <ChevronLeft className="size-5" aria-hidden />
+                  : <ChevronRight className="size-5" aria-hidden />}
+              </button>
+            )}
           </div>
         </section>
       )}
