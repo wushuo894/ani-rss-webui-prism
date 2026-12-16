@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --prism-bg: #f5f7fb;
+    --prism-surface: #ffffff;
+    --prism-surface-2: #f0f2f7;
+    --prism-border: rgba(15, 23, 42, 0.08);
+    --prism-text: #0f172a;
+    --prism-muted: #64748b;
+  }
+
+  .dark {
+    --prism-bg: #090b10;
+    --prism-surface: #11141d;
+    --prism-surface-2: #171b26;
+    --prism-border: rgba(255, 255, 255, 0.08);
+    --prism-text: #f4f4f5;
+    --prism-muted: #94a3b8;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--prism-bg);
+    color: var(--prism-text);
+  }
+}
+
+/* 精致细滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 隐藏原生 number 输入框的浏览器默认微调箭头 */
+input[type='number'].no-spinner::-webkit-inner-spin-button,
+input[type='number'].no-spinner::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'].no-spinner {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
