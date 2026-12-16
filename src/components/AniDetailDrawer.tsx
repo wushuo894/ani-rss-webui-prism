@@ -22,12 +22,12 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { AniItem, PlayItem } from '@/types/ani'
-import { api, resolveCoverUrl, toApiFile } from '@/lib/api'
+import { api, resolveCoverUrl, toApiFile, type AniMovePaths } from '@/lib/api'
 import {
   AniFormEditor,
   buildAniDraft,
   getAniDraftChanges,
-  hasInvalidEpisodeList,
+  getAniDraftError,
   type AniDraft,
 } from '@/components/AniFormEditor'
 import { PreviewAniDialog } from '@/components/PreviewAniDialog'
@@ -36,7 +36,7 @@ import { BgmRateDialog } from '@/components/BgmRateDialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogDescription, DialogFooter, DialogTitle, SheetContent } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, SheetContent } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { HintTooltip } from '@/components/ui/tooltip'
 
@@ -63,7 +63,10 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
   const [busy, setBusy] = useState<string>('')
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleteFiles, setDeleteFiles] = useState(false)
-  const [moveFiles, setMoveFiles] = useState(false)
+  const [pendingMove, setPendingMove] = useState<{
+    changes: ReturnType<typeof getAniDraftChanges>
+    paths: AniMovePaths
+  } | null>(null)
   const [coverVersion, setCoverVersion] = useState(0)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [coverOpen, setCoverOpen] = useState(false)
@@ -77,6 +80,7 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
       setActivePlay(null)
       setDeleteConfirm(false)
       setDraft(null)
+      setPendingMove(null)
       editingBase.current = null
       return
     }
@@ -87,7 +91,7 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
     setActivePlay(null)
     setDeleteConfirm(false)
     setDeleteFiles(false)
-    setMoveFiles(false)
+    setPendingMove(null)
     setDraft(buildAniDraft(ani))
   }, [ani])
 
@@ -107,6 +111,9 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
   const total = ani.totalEpisodeNumber || 0
   const current = ani.currentEpisodeNumber || 0
   const progress = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0
+  const base = editingBase.current
+  const draftChanges = draft && base?.id === ani.id ? getAniDraftChanges(base, draft) : null
+  const hasDraftChanges = Boolean(draftChanges && Object.keys(draftChanges).length > 1)
 
   const handleToggleEnable = async () => {
     setBusy('toggle')
@@ -142,23 +149,48 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
     }
   }
 
-  /** 保存用户相对打开弹窗时修改的字段。 */
+  /** 成功后更新编辑基线，保留请求期间继续编辑的字段。 */
+  const saveChanges = async (changes: ReturnType<typeof getAniDraftChanges>, move?: AniMovePaths) => {
+    const previous = editingBase.current
+    await api.setAni(changes, move)
+    if (previous?.id === changes.id && editingBase.current === previous) {
+      editingBase.current = { ...previous, ...changes }
+    }
+    queryClient.invalidateQueries({ queryKey: ['playList', changes.id] })
+    toast.success(move ? '订阅已保存，已提交文件移动' : '订阅配置已保存')
+    onUpdated()
+  }
+
+  /** 下载位置变更时先展示路径，再由用户决定是否迁移文件。 */
   const handleSave = async () => {
-    const base = editingBase.current
-    if (!draft || base?.id !== ani.id) return
-    if (hasInvalidEpisodeList(draft)) {
-      toast.warning('请修正跳过指定集数中的无效数字')
+    if (busy === 'save' || !draft || !base || !draftChanges || !hasDraftChanges) return
+    const error = getAniDraftError(draft, base)
+    if (error) {
+      toast.warning(error)
       return
     }
-    const changes = getAniDraftChanges(base, draft)
-    if (Object.keys(changes).length === 1) return
     setBusy('save')
     try {
-      await api.setAni(moveFiles, changes)
-      if (editingBase.current === base) editingBase.current = { ...base, ...changes }
-      toast.success('订阅配置已保存')
-      onUpdated()
+      const paths = await api.getAniMovePaths(draftChanges)
+      if (editingBase.current !== base) return
+      if (paths.from !== paths.to) {
+        setPendingMove({ changes: draftChanges, paths })
+        return
+      }
+      await saveChanges(draftChanges)
     } finally {
+      setBusy('')
+    }
+  }
+
+  /** 保存确认弹窗展示的草稿，并将已确认的路径交给请求层复核。 */
+  const confirmMove = async (move: boolean) => {
+    if (busy === 'save' || pendingMove?.changes.id !== ani.id) return
+    setBusy('save')
+    try {
+      await saveChanges(pendingMove.changes, move ? pendingMove.paths : undefined)
+    } finally {
+      setPendingMove(null)
       setBusy('')
     }
   }
@@ -518,9 +550,10 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
 
           {(tab === 'edit' || tab === 'standby') && draft && (
             <AniFormEditor
+              key={ani.id}
               baseAni={ani}
               draft={draft}
-              onChange={setDraft}
+              onChange={(update) => setDraft((current) => current ? update(current) : current)}
               activeSection={tab === 'standby' ? 'standby' : 'config'}
             />
           )}
@@ -528,20 +561,13 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
 
         {/* 编辑页与备用 RSS 页底部吸顶保存栏 */}
         {(tab === 'edit' || tab === 'standby') && draft && (
-          <DialogFooter className="justify-between">
-            <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-[var(--prism-muted)] hover:text-[var(--prism-text)]">
-              <Checkbox
-                checked={moveFiles}
-                onCheckedChange={(val) => setMoveFiles(val === true)}
-              />
-              保存时自动移动本地文件
-            </label>
+          <DialogFooter>
             <div className="flex items-center gap-2">
               <Button variant="soft" size="md" onClick={() => setPreviewOpen(true)}>
                 <Eye className="h-3.5 w-3.5" />
                 预览
               </Button>
-              <Button variant="primary" size="md" disabled={busy === 'save'} onClick={handleSave}>
+              <Button variant="primary" size="md" disabled={busy === 'save' || !hasDraftChanges} onClick={handleSave}>
                 {busy === 'save' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 {busy === 'save' ? '保存中…' : '保存修改'}
               </Button>
@@ -551,9 +577,26 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
 
         <PreviewAniDialog
           open={previewOpen}
-          ani={draft && editingBase.current?.id === ani.id ? { ...ani, ...getAniDraftChanges(editingBase.current, draft) } : ani}
+          ani={draftChanges ? { ...ani, ...draftChanges } : ani}
+          allowCacheDeletion={!hasDraftChanges}
           onClose={() => setPreviewOpen(false)}
         />
+        <Dialog open={Boolean(pendingMove)} onOpenChange={(open) => { if (!open && busy !== 'save') setPendingMove(null) }}>
+          <DialogContent>
+            <DialogHeader title="下载位置已变化" description="移动会迁移原目录中的文件，目标目录的同名文件可能被覆盖。" />
+            <dl className="space-y-2 px-5 py-4 text-xs">
+              <dt className="text-[var(--prism-muted)]">原目录</dt>
+              <dd className="break-all font-mono">{pendingMove?.paths.from}</dd>
+              <dt className="text-[var(--prism-muted)]">目标目录</dt>
+              <dd className="break-all font-mono">{pendingMove?.paths.to}</dd>
+            </dl>
+            <DialogFooter>
+              <Button variant="outline" disabled={busy === 'save'} onClick={() => setPendingMove(null)}>返回编辑</Button>
+              <Button variant="secondary" disabled={busy === 'save'} onClick={() => confirmMove(false)}>仅保存</Button>
+              <Button variant="danger" disabled={busy === 'save'} onClick={() => confirmMove(true)}>保存并移动文件</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <CoverPickerDialog
           open={coverOpen}
           ani={ani}

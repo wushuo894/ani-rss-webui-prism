@@ -12,13 +12,13 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { AniItem, RssSubscriptionType, StandbyRssItem } from '@/types/ani'
-import { scopeRssMatchRules } from '@/lib/rss'
+import { getSubscribedRssUrls, scopeRssMatchRules } from '@/lib/rss'
 import { api, resolveCoverUrl } from '@/lib/api'
 import {
   AniFormEditor,
   applyAniDraft,
   buildAniDraft,
-  hasInvalidEpisodeList,
+  getAniDraftError,
   type AniDraft,
 } from '@/components/AniFormEditor'
 import { PreviewAniDialog } from '@/components/PreviewAniDialog'
@@ -39,7 +39,6 @@ export interface BatchQueueGroup {
   }
   standby: StandbyRssItem[]
   standbyMatch: string[]
-  allRss: string[]
 }
 
 interface BatchEntry {
@@ -57,7 +56,6 @@ interface BatchAddAniDialogProps {
   groups: BatchQueueGroup[]
   onClose: () => void
   onItemAdded: (rssList: string[]) => void
-  onAllDone: () => void
 }
 
 export function BatchAddAniDialog({
@@ -65,7 +63,6 @@ export function BatchAddAniDialog({
   groups,
   onClose,
   onItemAdded,
-  onAllDone,
 }: BatchAddAniDialogProps) {
   const [entries, setEntries] = useState<BatchEntry[]>([])
   const [activeId, setActiveId] = useState('')
@@ -73,6 +70,8 @@ export function BatchAddAniDialog({
   const [submittingAll, setSubmittingAll] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const runTokenRef = useRef(0)
+  const submitting = useRef(false)
+  const submissionActive = submittingAll || Boolean(submittingId)
 
   /** 保留解析得到的偏移，并把每个字幕组选择的条件写入待保存订阅。 */
   const parseEntry = async (group: BatchQueueGroup): Promise<Partial<BatchEntry>> => {
@@ -119,6 +118,7 @@ export function BatchAddAniDialog({
       runTokenRef.current++
       setEntries([])
       setActiveId('')
+      setPreviewOpen(false)
       return
     }
 
@@ -142,6 +142,7 @@ export function BatchAddAniDialog({
         )
       }
     })()
+    return () => { runTokenRef.current++ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, groups])
 
@@ -155,45 +156,37 @@ export function BatchAddAniDialog({
   }
 
   const handleRetry = async (entry: BatchEntry) => {
+    if (submitting.current) return
+    const token = runTokenRef.current
     updateEntry(entry.id, { status: 'loading', error: '' })
     const patch = await parseEntry(entry.group)
-    updateEntry(entry.id, patch)
+    if (runTokenRef.current === token) updateEntry(entry.id, patch)
   }
 
+  /** 提交期间冻结待处理项目，避免删除行后旧队列仍然提交。 */
   const handleRemoveTab = (id: string) => {
-    setEntries((prev) => {
-      const next = prev.filter((e) => e.id !== id)
-      if (activeId === id) {
-        setActiveId(next[0]?.id || '')
-      }
-      if (next.length === 0) {
-        onClose()
-      }
-      return next
-    })
+    if (submitting.current) return
+    const next = entries.filter((entry) => entry.id !== id)
+    setEntries(next)
+    if (activeId === id) setActiveId(next[0]?.id || '')
+    if (!next.length) onClose()
   }
 
-  const submitSingle = async (entry: BatchEntry, override = false): Promise<boolean> => {
+  /** 以实际提交的主、备用 RSS 更新发现页和队列。 */
+  const submitEntry = async (entry: BatchEntry, override: boolean) => {
     if (!entry.baseAni || !entry.draft) return false
-    if (hasInvalidEpisodeList(entry.draft)) {
-      toast.warning(`${entry.draft.title}：请修正跳过指定集数中的无效数字`)
+    const error = getAniDraftError(entry.draft)
+    if (error) {
+      toast.warning(`${entry.draft.title}：${error}`)
       return false
     }
     setSubmittingId(entry.id)
     try {
-      await api.addAni(applyAniDraft(entry.baseAni, entry.draft), override)
+      const payload = applyAniDraft(entry.baseAni, entry.draft)
+      await api.addAni(payload, override)
       updateEntry(entry.id, { status: 'added', duplicateWarning: false })
-      onItemAdded(entry.group.allRss)
+      onItemAdded(getSubscribedRssUrls(payload))
       toast.success(`已添加订阅「${entry.draft.title || entry.baseAni.title}」`)
-
-      // 自动跳转到下一个待确认番剧
-      setEntries((prev) => {
-        const nextPending = prev.find((e) => e.id !== entry.id && e.status === 'ready')
-        if (nextPending) {
-          setActiveId(nextPending.id)
-        }
-        return prev
-      })
       return true
     } catch (e) {
       const msg = e instanceof Error ? e.message : '添加失败'
@@ -209,26 +202,40 @@ export function BatchAddAniDialog({
     }
   }
 
+  /** 单条、覆盖和批量共用提交锁，等待当前操作完成。 */
+  const submitSingle = async (entry: BatchEntry, override = false) => {
+    if (submitting.current) return
+    submitting.current = true
+    try {
+      if (await submitEntry(entry, override)) {
+        const next = entries.find((item) => item.id !== entry.id && item.status === 'ready')
+        if (next) setActiveId(next.id)
+      }
+    } finally {
+      submitting.current = false
+    }
+  }
+
   const submitAllReady = async () => {
     const targets = entries.filter((e) => e.status === 'ready' && e.baseAni && e.draft)
-    if (targets.length === 0) return
+    if (submitting.current || targets.length === 0) return
+    submitting.current = true
     setSubmittingAll(true)
-    let ok = 0
-    for (const entry of targets) {
-      const success = await submitSingle(entry, false)
-      if (success) ok++
-    }
-    setSubmittingAll(false)
-    if (ok > 0) {
-      onAllDone()
+    const token = runTokenRef.current
+    try {
+      for (const entry of targets) {
+        // 离开发现页时只允许已经发出的请求完成。
+        if (runTokenRef.current !== token) break
+        await submitEntry(entry, false)
+      }
+    } finally {
+      submitting.current = false
+      setSubmittingAll(false)
     }
   }
 
   const handleClose = () => {
-    if (addedCount > 0) {
-      onAllDone()
-    }
-    onClose()
+    if (!submitting.current) onClose()
   }
 
   return (
@@ -237,7 +244,7 @@ export function BatchAddAniDialog({
         <DialogHeader
           title={`批量预览与确认订阅（${addedCount}/${entries.length}）`}
           description="逐一检查每部番剧的匹配剧集、规则与备用 RSS，可单独添加或一键全部确认"
-          onClose={handleClose}
+          onClose={submissionActive ? undefined : handleClose}
         />
 
         {/* 番剧标签栏 */}
@@ -276,6 +283,7 @@ export function BatchAddAniDialog({
                 )}
                 <button
                   type="button"
+                  disabled={submissionActive}
                   onClick={(e) => {
                     e.stopPropagation()
                     handleRemoveTab(entry.id)
@@ -354,12 +362,17 @@ export function BatchAddAniDialog({
               </div>
 
               {/* 复用同一套订阅表单 */}
-              <div className={activeEntry.status === 'added' ? 'pointer-events-none opacity-60' : ''}>
+              <div inert={submissionActive || activeEntry.status === 'added'} className={activeEntry.status === 'added' ? 'opacity-60' : ''}>
                 <AniFormEditor
                   key={activeEntry.id}
                   baseAni={activeEntry.baseAni}
                   draft={activeEntry.draft}
-                  onChange={(draft) => updateEntry(activeEntry.id, { draft })}
+                  onChange={(update) => {
+                    if (submitting.current) return
+                    setEntries((prev) => prev.map((entry) => entry.id === activeEntry.id && entry.draft
+                      ? { ...entry, draft: update(entry.draft) }
+                      : entry))
+                  }}
                   defaultCollapseAdvanced
                 />
               </div>
@@ -370,7 +383,7 @@ export function BatchAddAniDialog({
                   <Button
                     variant="warning"
                     size="xs"
-                    disabled={submittingId === activeEntry.id}
+                    disabled={submissionActive}
                     onClick={() => submitSingle(activeEntry, true)}
                   >
                     确认覆盖
@@ -404,7 +417,7 @@ export function BatchAddAniDialog({
                 预览
               </Button>
             )}
-            <Button variant="outline" size="md" onClick={handleClose}>
+            <Button variant="outline" size="md" disabled={submissionActive} onClick={handleClose}>
               {readyCount === 0 && loadingCount === 0 ? '完成' : '关闭'}
             </Button>
 
@@ -412,7 +425,7 @@ export function BatchAddAniDialog({
               <Button
                 variant="soft"
                 size="md"
-                disabled={submittingAll || submittingId === activeEntry.id}
+                disabled={submissionActive}
                 onClick={() => submitSingle(activeEntry, false)}
               >
                 {submittingId === activeEntry.id ? (

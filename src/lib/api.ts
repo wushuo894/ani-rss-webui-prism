@@ -148,6 +148,36 @@ async function request<T>(
   throw new Error(res.message || `HTTP ${res.code}`)
 }
 
+type AniChanges = Pick<AniItem, 'id'> & Partial<AniItem>
+
+export interface AniMovePaths {
+  from: string
+  to: string
+}
+
+/** 使用当前服务器数据构造完整订阅，适配整条保存接口。 */
+async function prepareAniSave(changes: AniChanges) {
+  const { data } = await api.listAni()
+  const items = Array.isArray(data) ? data : data?.weekList?.flatMap((week) => week.items) || []
+  const current = items.find((item) => item.id === changes.id)
+  if (!current) {
+    toast.error('订阅不存在或已被删除')
+    throw new Error('订阅不存在或已被删除')
+  }
+  return { current, updated: { ...current, ...changes } }
+}
+
+/** 让后端用真实下载设置解析原路径和目标路径。 */
+async function resolveAniMovePaths(current: AniItem, updated: AniItem): Promise<AniMovePaths> {
+  const [before, after] = await Promise.all([current, updated].map((item) =>
+    request<{ downloadPath: string }>('api/downloadPath', 'POST', item)))
+  if (!before.data?.downloadPath || !after.data?.downloadPath) {
+    toast.error('无法读取订阅的下载路径')
+    throw new Error('无法读取订阅的下载路径')
+  }
+  return { from: before.data.downloadPath, to: after.data.downloadPath }
+}
+
 export const api = {
   // 鉴权与系统
   login: (username: string, password: string) =>
@@ -157,16 +187,18 @@ export const api = {
     return (await res.json()) as ApiResult<void>
   },
   ping: async (): Promise<string | null> => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 3000)
     try {
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 3000)
       const res = await fetch('api/ping', { cache: 'no-store', signal: controller.signal })
-      clearTimeout(timer)
       if (!res.ok) return null
       const json = (await res.json()) as ApiResult<string>
-      return typeof json.data === 'string' ? json.data : 'ok'
+      if (json.code < 200 || json.code >= 300 || !Number.isFinite(json.code)) return null
+      return typeof json.data === 'string' && json.data ? json.data : 'ok'
     } catch {
       return null
+    } finally {
+      clearTimeout(timer)
     }
   },
   about: () => request<AboutInfo>('api/about', 'POST'),
@@ -176,16 +208,21 @@ export const api = {
 
   // 订阅
   listAni: () => request<ListAniResponse | AniItem[]>('api/listAni', 'POST'),
-  // 旧接口整条保存，先取最新订阅，再合并本次编辑的字段。
-  setAni: async (move: boolean, changes: Pick<AniItem, 'id'> & Partial<AniItem>): Promise<ApiResult<void>> => {
-    const { data } = await api.listAni()
-    const items = Array.isArray(data) ? data : data?.weekList?.flatMap((week) => week.items) || []
-    const current = items.find((item) => item.id === changes.id)
-    if (!current) {
-      toast.error('订阅不存在或已被删除')
-      throw new Error('订阅不存在或已被删除')
+  getAniMovePaths: async (changes: AniChanges): Promise<AniMovePaths> => {
+    const { current, updated } = await prepareAniSave(changes)
+    return resolveAniMovePaths(current, updated)
+  },
+  setAni: async (changes: AniChanges, confirmedMove?: AniMovePaths): Promise<ApiResult<void>> => {
+    const { current, updated } = await prepareAniSave(changes)
+    if (confirmedMove) {
+      // 确认期间路径可能已由其他前端修改，只移动用户确认过的目录。
+      const { from, to } = await resolveAniMovePaths(current, updated)
+      if (from !== confirmedMove.from || to !== confirmedMove.to) {
+        toast.warning('下载路径已变化，请重新保存并确认目标路径')
+        throw new Error('下载路径已变化')
+      }
     }
-    return request<void>(`api/setAni?move=${move}`, 'POST', { ...current, ...changes })
+    return request<void>(`api/setAni?move=${Boolean(confirmedMove)}`, 'POST', updated)
   },
   addAni: (ani: Partial<AniItem>, override = false) =>
     request<void>(`api/addAni?override=${override}`, 'POST', ani, { silent: true }),
@@ -350,12 +387,18 @@ export const api = {
 }
 
 /**
- * 触发重启并静默轮询 /api/ping，确认新进程就绪后自动刷新页面
+ * 先记录当前进程，再执行重启或更新操作。仅在探测到新进程后刷新。
  */
-export async function restartAndWait(onProgress?: (msg: string) => void) {
+export async function restartAndWait(
+  onProgress: (msg: string) => void,
+  trigger: () => Promise<boolean> = async () => {
+    await api.stop(0)
+    return true
+  },
+) {
   const prevId = await api.ping()
-  await api.stop(0)
-  onProgress?.('正在重启 ANI-RSS，等待服务恢复…')
+  if (!await trigger()) return
+  onProgress('正在重启 ANI-RSS，等待服务恢复…')
 
   await new Promise((r) => setTimeout(r, 2500))
   let sawDown = false
@@ -365,7 +408,7 @@ export async function restartAndWait(onProgress?: (msg: string) => void) {
     const nextId = await api.ping()
     if (!nextId) {
       sawDown = true
-    } else if ((prevId && nextId !== prevId) || sawDown) {
+    } else if (prevId && prevId !== 'ok' && nextId !== 'ok' ? nextId !== prevId : sawDown) {
       window.location.reload()
       return
     }

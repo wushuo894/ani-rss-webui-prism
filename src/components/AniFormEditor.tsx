@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
@@ -14,7 +14,7 @@ import { toast } from 'sonner'
 import type { AniItem, StandbyRssItem, TmdbGroupItem } from '@/types/ani'
 import { api } from '@/lib/api'
 import { changedFields } from '@/lib/utils'
-import { detectRssType, scopeRssMatchRules } from '@/lib/rss'
+import { detectRssType, getInvalidRssRule, isRssUrl, scopeRssMatchRules } from '@/lib/rss'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog'
@@ -152,8 +152,21 @@ function parseEpisodeList(value: string): Array<number | null> {
 }
 
 /** 保存前检查输入，保留用户可以修改的原始文本。 */
-export function hasInvalidEpisodeList(draft: AniDraft): boolean {
+function hasInvalidEpisodeList(draft: AniDraft): boolean {
   return parseEpisodeList(draft.notDownloadText).includes(null)
+}
+
+/** 新增和编辑使用相同的保存校验。 */
+export function getAniDraftError(draft: AniDraft, base?: AniItem): string | undefined {
+  if ((!base || draft.url.trim() !== base.url?.trim()) && !isRssUrl(draft.url)) {
+    return '请输入有效的主 RSS 链接'
+  }
+  if (draft.standbyRssList.some((item) => item.url.trim() && !isRssUrl(item.url))) {
+    return '请输入有效的备用 RSS 链接'
+  }
+  const invalid = getInvalidRssRule([...draft.match, ...draft.exclude, ...(draft.customEpisode ? [draft.customEpisodeStr] : [])])
+  if (invalid !== undefined) return `正则语法有误：${invalid}`
+  if (hasInvalidEpisodeList(draft)) return '请修正跳过指定集数中的无效数字'
 }
 
 /** 将表单字段映射回后端订阅结构。 */
@@ -243,7 +256,7 @@ function CompactSwitch({
 interface AniFormEditorProps {
   baseAni: AniItem
   draft: AniDraft
-  onChange: (next: AniDraft) => void
+  onChange: (update: (current: AniDraft) => AniDraft) => void
   /** 外部控制显示哪一部分（详情抽屉使用）；不传则内置「订阅配置 / 备用 RSS」两标签切换（添加弹窗使用） */
   activeSection?: 'config' | 'standby'
   /** 默认折叠高级配置（路径、重命名、行为选项），保持添加弹窗简洁 */
@@ -268,8 +281,14 @@ export function AniFormEditor({
   const [tmdbGroupDialogOpen, setTmdbGroupDialogOpen] = useState(false)
   const [tmdbGroupLoading, setTmdbGroupLoading] = useState(false)
   const [tmdbGroups, setTmdbGroups] = useState<TmdbGroupItem[]>([])
+  const tmdbGroupRequest = useRef(0)
 
   const currentSection = activeSection ?? internalTab
+  const active = useRef(false)
+  useLayoutEffect(() => {
+    active.current = true
+    return () => { active.current = false }
+  }, [])
 
   // 切换不同番剧时重置状态
   useEffect(() => {
@@ -277,8 +296,10 @@ export function AniFormEditor({
     setAdvancedOpen(!defaultCollapseAdvanced)
   }, [baseAni.id, baseAni.url, defaultCollapseAdvanced])
 
-  const updateDraft = (patch: Partial<AniDraft>) => {
-    onChange({ ...draft, ...patch })
+  /** 合并到响应到达时的草稿，并丢弃输入条件已经变化的同步结果。 */
+  const updateDraft = (patch: Partial<AniDraft> | ((current: AniDraft) => Partial<AniDraft>)) => {
+    if (!active.current) return
+    onChange((current) => ({ ...current, ...(typeof patch === 'function' ? patch(current) : patch) }))
   }
 
   const handleSyncTmdb = async () => {
@@ -288,17 +309,21 @@ export function AniFormEditor({
         title: draft.title.trim() || baseAni.title,
         ova: draft.ova,
       })
-      if (res.data) {
+      const result = res.data
+      if (active.current && result) {
         // 只有剧集仍是同一个 TMDB 条目时，旧剧集组才有效。
-        const tmdbId = res.data.tmdb?.id ? String(res.data.tmdb.id) : draft.tmdbId
-        updateDraft({
-          themoviedbName: res.data.themoviedbName || draft.themoviedbName,
-          title: res.data.themoviedbName || draft.title,
-          tmdbId,
-          tmdbGroupId: tmdbId === draft.tmdbId ? draft.tmdbGroupId : '',
-          tmdbRaw: res.data.tmdb ? { ...res.data.tmdb } : draft.tmdbRaw,
+        updateDraft((current) => {
+          if (current.title !== draft.title || current.ova !== draft.ova || current.tmdbId !== draft.tmdbId) return {}
+          const tmdbId = result.tmdb?.id ? String(result.tmdb.id) : current.tmdbId
+          return {
+            themoviedbName: current.themoviedbName === draft.themoviedbName
+              ? result.themoviedbName || current.themoviedbName : current.themoviedbName,
+            title: result.themoviedbName || current.title,
+            tmdbId,
+            tmdbGroupId: tmdbId === current.tmdbId ? current.tmdbGroupId : '',
+            tmdbRaw: result.tmdb ? { ...result.tmdb } : current.tmdbRaw,
+          }
         })
-        toast.success(`已获取 TMDB 标题：${res.data.themoviedbName || res.data.tmdb?.name || ''}`)
       }
     } finally {
       setBusy('')
@@ -314,6 +339,7 @@ export function AniFormEditor({
   })()
 
   const handleMatchTmdbById = async () => {
+    if (tmdbMatching) return
     if (!parsedTmdbIdInput) {
       toast.warning('请输入有效的 TMDB 数字 ID 或详情页链接')
       return
@@ -324,14 +350,15 @@ export function AniFormEditor({
         tmdbId: parsedTmdbIdInput,
         ova: draft.ova,
       })
-      if (res.data) {
-        updateDraft({
-          tmdbId: res.data.tmdb?.id ? String(res.data.tmdb.id) : parsedTmdbIdInput,
-          themoviedbName: res.data.themoviedbName || res.data.tmdb?.name || draft.themoviedbName,
-          tmdbRaw: res.data.tmdb ? { ...res.data.tmdb } : draft.tmdbRaw,
+      const result = res.data
+      if (active.current && result) {
+        updateDraft((current) => current.ova !== draft.ova || current.tmdbId !== draft.tmdbId ? {} : {
+          tmdbId: result.tmdb?.id ? String(result.tmdb.id) : parsedTmdbIdInput,
+          themoviedbName: current.themoviedbName === draft.themoviedbName
+            ? result.themoviedbName || result.tmdb?.name || current.themoviedbName : current.themoviedbName,
+          tmdbRaw: result.tmdb ? { ...result.tmdb } : current.tmdbRaw,
           tmdbGroupId: '',
         })
-        toast.success(`已关联 TMDB #${parsedTmdbIdInput}`)
         setTmdbIdDialogOpen(false)
       }
     } finally {
@@ -340,24 +367,34 @@ export function AniFormEditor({
   }
 
   const handleOpenTmdbGroups = async () => {
+    const request = ++tmdbGroupRequest.current
     setTmdbGroupDialogOpen(true)
     setTmdbGroupLoading(true)
     setTmdbGroups([])
     try {
       const res = await api.getThemoviedbGroup(applyAniDraft(baseAni, draft))
-      setTmdbGroups(Array.isArray(res.data) ? res.data : [])
+      if (active.current && tmdbGroupRequest.current === request) {
+        setTmdbGroups(Array.isArray(res.data) ? res.data : [])
+      }
     } finally {
-      setTmdbGroupLoading(false)
+      if (tmdbGroupRequest.current === request) setTmdbGroupLoading(false)
     }
+  }
+
+  /** 关闭剧集组时废弃请求，重新打开只使用当前 TMDB 的结果。 */
+  const closeTmdbGroups = () => {
+    tmdbGroupRequest.current++
+    setTmdbGroupDialogOpen(false)
   }
 
   const handleSyncBgm = async () => {
     setBusy('bgm')
     try {
       const res = await api.getBgmTitle(applyAniDraft(baseAni, draft))
-      if (res.data) {
-        updateDraft({ title: res.data })
-        toast.success(`已获取 BGM 标题：${res.data}`)
+      const title = res.data
+      if (title) {
+        updateDraft((current) => current.bgmUrl === draft.bgmUrl && current.title === draft.title &&
+          current.tmdbId === draft.tmdbId ? { title } : {})
       }
     } finally {
       setBusy('')
@@ -391,7 +428,7 @@ export function AniFormEditor({
       standbyRssList: nextStandby,
       match: nextMatch,
     }
-    onChange(nextDraft)
+    updateDraft(nextDraft)
     toast.success(
       selected.keepOldAsStandby
         ? `已更换主 RSS 为「${selected.subgroup}」，原主源已移入备用列表`
@@ -851,7 +888,7 @@ export function AniFormEditor({
               offset: target.offset ?? draft.offset,
               standbyRssList: nextList,
             }
-            onChange(nextDraft)
+            updateDraft(nextDraft)
             toast.success(`已将「${target.label || '该源'}」设为主 RSS，原主源已移入备用列表`)
           }}
           onImport={(standbyRssList, selected) => {
@@ -876,12 +913,12 @@ export function AniFormEditor({
       />
 
       {/* 指定 TMDB ID 弹窗 */}
-      <Dialog open={tmdbIdDialogOpen} onOpenChange={(open) => !open && setTmdbIdDialogOpen(false)}>
+      <Dialog open={tmdbIdDialogOpen} onOpenChange={(open) => !open && !tmdbMatching && setTmdbIdDialogOpen(false)}>
         <DialogContent className="max-w-md">
           <DialogHeader
             title="指定 TMDB 条目"
             description="支持输入数字 ID 或直接粘贴 themoviedb.org 链接"
-            onClose={() => setTmdbIdDialogOpen(false)}
+            onClose={tmdbMatching ? undefined : () => setTmdbIdDialogOpen(false)}
           />
           <div className="space-y-3 p-5">
             <div className="flex items-center gap-2 text-xs">
@@ -892,6 +929,7 @@ export function AniFormEditor({
             </div>
             <Input
               value={tmdbIdInput}
+              disabled={tmdbMatching}
               onChange={(e) => setTmdbIdInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleMatchTmdbById()}
               placeholder="例如 242143 或 https://www.themoviedb.org/tv/242143"
@@ -899,7 +937,7 @@ export function AniFormEditor({
             />
           </div>
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setTmdbIdDialogOpen(false)}>
+            <Button variant="outline" size="sm" disabled={tmdbMatching} onClick={() => setTmdbIdDialogOpen(false)}>
               取消
             </Button>
             <Button
@@ -920,12 +958,12 @@ export function AniFormEditor({
       </Dialog>
 
       {/* 选择 TMDB 剧集组弹窗 */}
-      <Dialog open={tmdbGroupDialogOpen} onOpenChange={(open) => !open && setTmdbGroupDialogOpen(false)}>
+      <Dialog open={tmdbGroupDialogOpen} onOpenChange={(open) => !open && closeTmdbGroups()}>
         <DialogContent className="flex max-h-[80vh] max-w-lg flex-col">
           <DialogHeader
             title="选择 TMDB 剧集组"
             description={`为当前 TMDB #${draft.tmdbId} 条目应用自定义剧集分组`}
-            onClose={() => setTmdbGroupDialogOpen(false)}
+            onClose={closeTmdbGroups}
           />
           <div className="flex-1 overflow-y-auto p-5">
             {tmdbGroupLoading ? (
@@ -947,7 +985,7 @@ export function AniFormEditor({
                       type="button"
                       onClick={() => {
                         updateDraft({ tmdbGroupId: g.id })
-                        setTmdbGroupDialogOpen(false)
+                        closeTmdbGroups()
                         toast.success(`已选择剧集组「${g.name}」`)
                       }}
                       className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 text-left transition ${
@@ -981,7 +1019,7 @@ export function AniFormEditor({
                 size="sm"
                 onClick={() => {
                   updateDraft({ tmdbGroupId: '' })
-                  setTmdbGroupDialogOpen(false)
+                  closeTmdbGroups()
                   toast.info('已清除 TMDB 剧集组')
                 }}
               >
@@ -990,7 +1028,7 @@ export function AniFormEditor({
             ) : (
               <span className="text-[11px] text-[var(--prism-muted)]">点击卡片应用剧集组</span>
             )}
-            <Button variant="outline" size="sm" onClick={() => setTmdbGroupDialogOpen(false)}>
+            <Button variant="outline" size="sm" onClick={closeTmdbGroups}>
               关闭
             </Button>
           </DialogFooter>

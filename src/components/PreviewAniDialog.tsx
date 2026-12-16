@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -21,22 +21,35 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 interface PreviewAniDialogProps {
   open: boolean
   ani: AniItem | null
+  allowCacheDeletion?: boolean
   onClose: () => void
 }
 
 type PreviewFilter = 'all' | 'master' | 'standby' | 'downloaded' | 'pending'
+const EMPTY_PREVIEW: PreviewAniResponse = { items: [], omitList: [] }
 
-export function PreviewAniDialog({ open, ani, onClose }: PreviewAniDialogProps) {
+export function PreviewAniDialog({ open, ani, allowCacheDeletion = false, onClose }: PreviewAniDialogProps) {
   const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [data, setData] = useState<PreviewAniResponse>({ items: [], omitList: [] })
+  const [data, setData] = useState(EMPTY_PREVIEW)
   const [filter, setFilter] = useState<PreviewFilter>('all')
   const [selectedHashes, setSelectedHashes] = useState<Set<string>>(new Set())
+  const requestVersion = useRef(0)
+  // 父组件可能重新创建内容相同的草稿，只在序列化内容变化时重新请求。
+  const serializedTarget = open && ani ? JSON.stringify(ani) : null
+  const target = useMemo(() => serializedTarget ? JSON.parse(serializedTarget) as AniItem : null, [serializedTarget])
 
-  const loadPreview = async (target: AniItem) => {
+  /** 只应用当前预览的最新响应，刷新时清掉此前的删除选择。 */
+  const loadPreview = async (snapshot: AniItem) => {
+    const version = ++requestVersion.current
     setLoading(true)
+    setFailed(false)
+    setData(EMPTY_PREVIEW)
+    setSelectedHashes(new Set())
     try {
-      const res = await api.previewAni(target)
+      const res = await api.previewAni(snapshot)
+      if (requestVersion.current !== version) return
       const raw = res.data
       if (Array.isArray(raw)) {
         setData({ items: raw, omitList: [] })
@@ -47,29 +60,32 @@ export function PreviewAniDialog({ open, ani, onClose }: PreviewAniDialogProps) 
           omitList: Array.isArray(raw.omitList) ? raw.omitList : [],
         })
       } else {
-        setData({ items: [], omitList: [] })
+        setData(EMPTY_PREVIEW)
       }
     } catch {
-      setData({ items: [], omitList: [] })
+      if (requestVersion.current === version) setFailed(true)
     } finally {
-      setLoading(false)
+      if (requestVersion.current === version) setLoading(false)
     }
   }
 
-  useEffect(() => {
-    if (!open || !ani) {
-      setData({ items: [], omitList: [] })
-      setFilter('all')
-      setSelectedHashes(new Set())
-      return
-    }
+  useLayoutEffect(() => {
     setFilter('all')
+    setDeleting(false)
     setSelectedHashes(new Set())
-    void loadPreview(ani)
-  }, [open, ani])
+    if (target) {
+      void loadPreview(target)
+    } else {
+      setLoading(false)
+      setFailed(false)
+      setData(EMPTY_PREVIEW)
+    }
+    return () => { requestVersion.current++ }
+  }, [target])
 
   const items = useMemo(() => data.items || [], [data.items])
-  const notDownloadSet = useMemo(() => new Set(ani?.notDownload || []), [ani?.notDownload])
+  const notDownloadSet = useMemo(() => new Set(target?.notDownload || []), [target?.notDownload])
+  const cachedHashes = useMemo(() => new Set(items.flatMap((item) => item.torrentPath && item.infoHash ? [item.infoHash] : [])), [items])
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -108,17 +124,21 @@ export function PreviewAniDialog({ open, ani, onClose }: PreviewAniDialogProps) 
     })
   }
 
+  /** 删除前确认选中项来自当前预览中实际存在的缓存。 */
   const handleDeleteTorrentCache = async () => {
-    if (!ani?.id || selectedHashes.size === 0) return
+    if (!allowCacheDeletion || !target?.id || loading || deleting) return
+    const hashes = [...selectedHashes].filter((hash) => cachedHashes.has(hash))
+    if (!hashes.length) return
+    const version = requestVersion.current
     setDeleting(true)
     try {
-      const hashes = Array.from(selectedHashes).join(',')
-      await api.deleteTorrent(ani.id, hashes)
-      toast.success(`已清理 ${selectedHashes.size} 条种子缓存`)
-      setSelectedHashes(new Set())
-      await loadPreview(ani)
-    } finally {
+      await api.deleteTorrent(target.id, hashes.join(','))
+      if (requestVersion.current !== version) return
+      toast.success('已提交种子缓存清理')
       setDeleting(false)
+      await loadPreview(target)
+    } finally {
+      if (requestVersion.current === version) setDeleting(false)
     }
   }
 
@@ -139,8 +159,8 @@ export function PreviewAniDialog({ open, ani, onClose }: PreviewAniDialogProps) 
           description="实时解析主 RSS 与备用 RSS，核对重命名结果与过滤命中情况"
           onClose={onClose}
           extra={
-            ani && (
-              <Button variant="secondary" size="sm" disabled={loading} onClick={() => loadPreview(ani)}>
+            target && (
+              <Button variant="secondary" size="sm" disabled={loading || deleting} onClick={() => loadPreview(target)}>
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 刷新
               </Button>
@@ -203,6 +223,8 @@ export function PreviewAniDialog({ open, ani, onClose }: PreviewAniDialogProps) 
               <Loader2 className="h-6 w-6 animate-spin text-indigo-400" />
               <span>正在拉取并解析 RSS 剧集列表…</span>
             </div>
+          ) : failed ? (
+            <Alert variant="warning">剧集预览加载失败，请点击刷新重试。</Alert>
           ) : filteredItems.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--prism-border)] py-14 text-center text-xs text-[var(--prism-muted)]">
               当前筛选条件下暂无匹配的剧集条目
@@ -212,7 +234,7 @@ export function PreviewAniDialog({ open, ani, onClose }: PreviewAniDialogProps) 
               {filteredItems.map((item: PreviewAniItem, idx: number) => {
                 const skipped = item.episode !== undefined && notDownloadSet.has(item.episode)
                 const isStandby = item.master === false
-                const canDeleteCache = Boolean(ani?.id && item.hasDownloaded && item.infoHash)
+                const canDeleteCache = Boolean(allowCacheDeletion && target?.id && item.infoHash && cachedHashes.has(item.infoHash))
                 const checked = Boolean(item.infoHash && selectedHashes.has(item.infoHash))
                 return (
                   <div
@@ -230,6 +252,7 @@ export function PreviewAniDialog({ open, ani, onClose }: PreviewAniDialogProps) 
                         {canDeleteCache && item.infoHash && (
                           <Checkbox
                             checked={checked}
+                            disabled={deleting}
                             onCheckedChange={() => toggleHash(item.infoHash!)}
                           />
                         )}
@@ -268,15 +291,15 @@ export function PreviewAniDialog({ open, ani, onClose }: PreviewAniDialogProps) 
         </div>
 
         {/* 底部清理种子缓存操作栏 */}
-        {ani?.id && counts.downloaded > 0 && (
+        {allowCacheDeletion && target?.id && cachedHashes.size > 0 && (
           <DialogFooter className="justify-between">
             <span className="text-xs text-[var(--prism-muted)]">
-              勾选「已下载」条目可删除种子缓存以重新触发下载
+              勾选有种子缓存的条目进行清理
             </span>
             <Button
               variant="danger"
               size="sm"
-              disabled={deleting || selectedHashes.size === 0}
+              disabled={loading || deleting || selectedHashes.size === 0}
               onClick={handleDeleteTorrentCache}
             >
               {deleting ? (

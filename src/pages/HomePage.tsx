@@ -78,7 +78,7 @@ export function HomePage({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [batchBusy, setBatchBusy] = useState(false)
   const [deleteFiles, setDeleteFiles] = useState(false)
-  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false)
+  const [deleteTargets, setDeleteTargets] = useState<AniItem[]>([])
 
   const todayList = useMemo(
     () => aniList.filter((item) => item.enable && item.week === todayWeek),
@@ -98,7 +98,20 @@ export function HomePage({
     })
   }, [aniList, statusFilter, weekFilter, dateFilter, keyword])
 
+  const selectedItems = filtered.filter((item) => selectedIds.has(item.id))
+  const allVisibleSelected = filtered.length > 0 && selectedItems.length === filtered.length
+
+  /** 切换筛选时清空选择及尚未确认的删除范围。 */
+  const clearBatchSelection = () => {
+    setSelectedIds(new Set())
+    setDeleteTargets([])
+    setDeleteFiles(false)
+  }
+
   const toggleSelect = (id: string) => {
+    if (batchBusy) return
+    setDeleteTargets([])
+    setDeleteFiles(false)
     setSelectedIds((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -109,23 +122,27 @@ export function HomePage({
 
   const exitBatchMode = () => {
     setBatchMode(false)
-    setSelectedIds(new Set())
-    setConfirmBatchDelete(false)
-    setDeleteFiles(false)
+    clearBatchSelection()
   }
 
   const selectAllFiltered = () => {
-    if (selectedIds.size === filtered.length && filtered.length > 0) {
-      setSelectedIds(new Set())
-    } else {
-      setSelectedIds(new Set(filtered.map((item) => item.id)))
-    }
+    if (batchBusy) return
+    clearBatchSelection()
+    if (!allVisibleSelected) setSelectedIds(new Set(filtered.map((item) => item.id)))
   }
 
   /** 将普通和强制刮削明确区分，避免普通操作覆盖已有元数据。 */
   const runBatchAction = async (action: 'enable' | 'disable' | 'scrape' | 'forceScrape' | 'total' | 'delete') => {
-    const ids = Array.from(selectedIds)
-    if (!ids.length) return
+    const confirmedIds = new Set(deleteTargets.map((item) => item.id))
+    const ids = selectedItems
+      .filter((item) => action !== 'delete' || confirmedIds.has(item.id))
+      .map((item) => item.id)
+    if (batchBusy || !ids.length) return
+    if (action === 'delete' && ids.length !== deleteTargets.length) {
+      clearBatchSelection()
+      toast.warning('删除范围已变化，请重新选择')
+      return
+    }
     setBatchBusy(true)
     try {
       if (action === 'enable') {
@@ -228,7 +245,10 @@ export function HomePage({
                 <button
                   key={w.id}
                   type="button"
-                  onClick={() => setWeekFilter(w.id)}
+                  onClick={() => {
+                    clearBatchSelection()
+                    setWeekFilter(w.id)
+                  }}
                   className={`relative shrink-0 cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium transition ${
                     active
                       ? 'bg-indigo-500 text-white shadow-sm shadow-indigo-500/30'
@@ -250,7 +270,10 @@ export function HomePage({
               <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--prism-muted)]" />
               <Input
                 value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
+                onChange={(e) => {
+                  clearBatchSelection()
+                  setKeyword(e.target.value)
+                }}
                 placeholder="筛选标题、拼音或字幕组…"
                 className="bg-[var(--prism-surface)] pr-3 pl-8"
               />
@@ -258,7 +281,10 @@ export function HomePage({
 
             {releaseDateList.length > 0 && (
               <div className="w-28">
-                <Select value={dateFilter} onValueChange={setDateFilter}>
+                <Select value={dateFilter} onValueChange={(value) => {
+                  clearBatchSelection()
+                  setDateFilter(value)
+                }}>
                   <SelectTrigger className="bg-[var(--prism-surface)]">
                     <SelectValue placeholder="全部日期" />
                   </SelectTrigger>
@@ -285,7 +311,10 @@ export function HomePage({
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => setStatusFilter(s.id)}
+                  onClick={() => {
+                    clearBatchSelection()
+                    setStatusFilter(s.id)
+                  }}
                   className={`cursor-pointer rounded-lg px-2.5 py-1 font-medium transition ${
                     statusFilter === s.id
                       ? 'bg-[var(--prism-surface-2)] text-[var(--prism-text)]'
@@ -525,17 +554,17 @@ export function HomePage({
                 onClick={selectAllFiltered}
                 className="cursor-pointer rounded-lg border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-2.5 py-1 font-medium hover:border-indigo-500/45"
               >
-                {selectedIds.size === filtered.length && filtered.length > 0 ? '取消全选' : '全选当前'}
+                {allVisibleSelected ? '取消全选' : '全选当前'}
               </button>
               <span className="text-[var(--prism-muted)]">
-                已选 <strong className="font-mono text-[var(--prism-text)]">{selectedIds.size}</strong> 项
+                已选 <strong className="font-mono text-[var(--prism-text)]">{selectedItems.length}</strong> 项
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                disabled={batchBusy || !selectedIds.size}
+                disabled={batchBusy || !selectedItems.length}
                 onClick={() => runBatchAction('enable')}
                 className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-2.5 text-xs font-medium hover:border-emerald-500/45 hover:text-emerald-400 disabled:opacity-40"
               >
@@ -544,7 +573,7 @@ export function HomePage({
               </button>
               <button
                 type="button"
-                disabled={batchBusy || !selectedIds.size}
+                disabled={batchBusy || !selectedItems.length}
                 onClick={() => runBatchAction('disable')}
                 className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-2.5 text-xs font-medium hover:border-amber-500/45 hover:text-amber-400 disabled:opacity-40"
               >
@@ -553,7 +582,7 @@ export function HomePage({
               </button>
               <button
                 type="button"
-                disabled={batchBusy || !selectedIds.size}
+                disabled={batchBusy || !selectedItems.length}
                 onClick={() => runBatchAction('scrape')}
                 className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-2.5 text-xs font-medium hover:border-indigo-500/45 hover:text-indigo-400 disabled:opacity-40"
               >
@@ -562,7 +591,7 @@ export function HomePage({
               </button>
               <button
                 type="button"
-                disabled={batchBusy || !selectedIds.size}
+                disabled={batchBusy || !selectedItems.length}
                 onClick={() => runBatchAction('forceScrape')}
                 className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-amber-500/30 bg-[var(--prism-surface-2)] px-2.5 text-xs font-medium text-amber-600 hover:border-amber-500/60 disabled:opacity-40"
               >
@@ -570,7 +599,7 @@ export function HomePage({
               </button>
               <button
                 type="button"
-                disabled={batchBusy || !selectedIds.size}
+                disabled={batchBusy || !selectedItems.length}
                 onClick={() => runBatchAction('total')}
                 className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-2.5 text-xs font-medium hover:border-indigo-500/45 hover:text-indigo-400 disabled:opacity-40"
               >
@@ -579,8 +608,11 @@ export function HomePage({
               </button>
               <button
                 type="button"
-                disabled={batchBusy || !selectedIds.size}
-                onClick={() => setConfirmBatchDelete((v) => !v)}
+                disabled={batchBusy || !selectedItems.length}
+                onClick={() => {
+                  setDeleteFiles(false)
+                  setDeleteTargets(deleteTargets.length ? [] : selectedItems)
+                }}
                 className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 text-xs font-medium text-rose-400 hover:bg-rose-500/20 disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -597,8 +629,11 @@ export function HomePage({
             </div>
           </div>
 
-          {confirmBatchDelete && selectedIds.size > 0 && (
+          {deleteTargets.length > 0 && (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--prism-border)] pt-2.5 text-xs">
+              <p className="max-h-28 w-full overflow-y-auto break-words">
+                {deleteTargets.map((item) => `${item.title}（第 ${item.season} 季）`).join('、')}
+              </p>
               <label className="inline-flex cursor-pointer items-center gap-2 text-rose-400">
                 <Checkbox
                   checked={deleteFiles}
@@ -612,7 +647,7 @@ export function HomePage({
                 onClick={() => runBatchAction('delete')}
                 className="cursor-pointer rounded-xl bg-rose-500 px-3.5 py-1.5 font-medium text-white hover:bg-rose-400 disabled:opacity-50"
               >
-                确认删除 {selectedIds.size} 项
+                确认删除 {deleteTargets.length} 项
               </button>
             </div>
           )}

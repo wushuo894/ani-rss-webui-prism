@@ -79,7 +79,7 @@ export function CoverPickerDialog({ open, ani, onClose, onSaved }: CoverPickerDi
     const changes = changedFields({ cover: base.cover, image: base.image }, { cover, image })
     setSaving(true)
     try {
-      if (Object.keys(changes).length > 0) await api.setAni(false, { id, ...changes })
+      if (Object.keys(changes).length > 0) await api.setAni({ id, ...changes })
       toast.success('封面已保存')
       onSaved()
       onClose()

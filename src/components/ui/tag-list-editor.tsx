@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
 import { Input } from './input'
+import { getInvalidRssRule } from '@/lib/rss'
 
 type TagTone = 'indigo' | 'rose' | 'amber' | 'neutral'
 
@@ -36,6 +37,7 @@ export function TagListEditor({
   regex = false,
 }: TagListEditorProps) {
   const [input, setInput] = useState('')
+  const [rejectedRule, setRejectedRule] = useState<string>()
 
   /** 正则按行添加，保留量词和字符类中的逗号。 */
   const addItems = (raw: string) => {
@@ -43,7 +45,10 @@ export function TagListEditor({
       .split(regex ? /\r?\n/ : /[\n,，]+/)
       .map((s) => s.trim())
       .filter(Boolean)
-    if (!parts.length) return
+    if (!parts.length) return false
+    const invalid = regex ? getInvalidRssRule(parts) : undefined
+    setRejectedRule(invalid)
+    if (invalid !== undefined) return false
     const next = [...value]
     for (const part of parts) {
       if (!next.includes(part)) {
@@ -51,12 +56,12 @@ export function TagListEditor({
       }
     }
     onChange(next)
+    return true
   }
 
   const handleAdd = () => {
     if (!input.trim()) return
-    addItems(input)
-    setInput('')
+    if (addItems(input)) setInput('')
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -136,7 +141,10 @@ export function TagListEditor({
       <div className="flex items-center gap-1.5">
         <Input
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value)
+            setRejectedRule(undefined)
+          }}
           onKeyDown={handleKeyDown}
           onPaste={(e) => {
             const text = e.clipboardData.getData('text')
@@ -158,6 +166,9 @@ export function TagListEditor({
           添加
         </button>
       </div>
+      {rejectedRule !== undefined && (
+        <p role="alert" className="break-all text-xs text-rose-500">正则语法有误：{rejectedRule}</p>
+      )}
 
       {/* 快捷预设 */}
       {availablePresets.length > 0 && (

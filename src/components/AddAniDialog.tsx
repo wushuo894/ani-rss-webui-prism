@@ -8,7 +8,7 @@ import {
   AniFormEditor,
   applyAniDraft,
   buildAniDraft,
-  hasInvalidEpisodeList,
+  getAniDraftError,
   type AniDraft,
 } from '@/components/AniFormEditor'
 import { PreviewAniDialog } from '@/components/PreviewAniDialog'
@@ -22,7 +22,7 @@ interface AddAniDialogProps {
   open: boolean
   initialParsed?: AniItem | null
   onClose: () => void
-  onAdded: () => void
+  onAdded: (ani: AniItem) => void
   onGoDiscover?: () => void
 }
 
@@ -95,15 +95,17 @@ export function AddAniDialog({
 
   const handleSubmit = async (override = false) => {
     if (!baseAni || !draft) return
-    if (hasInvalidEpisodeList(draft)) {
-      toast.warning('请修正跳过指定集数中的无效数字')
+    const error = getAniDraftError(draft)
+    if (error) {
+      toast.warning(error)
       return
     }
     setSubmitting(true)
     try {
-      await api.addAni(applyAniDraft(baseAni, draft), override)
+      const payload = applyAniDraft(baseAni, draft)
+      await api.addAni(payload, override)
       toast.success(`已添加订阅「${draft.title || baseAni.title}」`)
-      onAdded()
+      onAdded(payload)
       onClose()
     } catch (e) {
       const msg = e instanceof Error ? e.message : '添加失败'
@@ -229,9 +231,10 @@ export function AddAniDialog({
               </div>
 
               <AniFormEditor
+                key={baseAni.id}
                 baseAni={baseAni}
                 draft={draft}
-                onChange={setDraft}
+                onChange={(update) => setDraft((current) => current ? update(current) : current)}
                 defaultCollapseAdvanced
               />
 

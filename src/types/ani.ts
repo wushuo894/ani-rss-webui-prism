@@ -81,6 +81,7 @@ export interface PreviewAniItem {
   master?: boolean
   subgroup?: string
   hasDownloaded?: boolean
+  torrentPath?: string
 }
 
 export interface TmdbGroupItem {

@@ -40,6 +40,7 @@ import { toast } from 'sonner'
 import type { AppConfig, BgmMeInfo, NotificationItem, PluginInfo } from '@/types/ani'
 import { api, getBaseUrl, restartAndWait } from '@/lib/api'
 import { changedFields } from '@/lib/utils'
+import { getInvalidRssRule } from '@/lib/rss'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -229,6 +230,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   const queryClient = useQueryClient()
   const [section, setSection] = useState<SettingsSection>(initialSection)
   const [restartingMsg, setRestartingMsg] = useState('')
+  const [serviceAction, setServiceAction] = useState(false)
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const backupInputRef = useRef<HTMLInputElement | null>(null)
   const [updatingTrackers, setUpdatingTrackers] = useState(false)
@@ -365,6 +367,11 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     const changes = getConfigChanges(configBaseline.current, cfg)
     delete changes.outTradeNo
     if (Object.keys(changes).length === 0) return
+    const invalid = getInvalidRssRule(changes.exclude || [])
+    if (invalid !== undefined) {
+      toast.warning(`全局排除规则语法有误：${invalid}`)
+      return
+    }
     setSavingCfg(true)
     try {
       await api.setConfig(changes)
@@ -524,11 +531,22 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     }
   }
 
-  const handleRestart = async () => {
+  /** 更新由后端触发重启，失败消息虽带成功码也要停止等待。 */
+  const handleRestart = async (update = false) => {
+    if (serviceAction) return
+    setServiceAction(true)
     try {
-      await restartAndWait((msg) => setRestartingMsg(msg))
-    } catch {
+      await restartAndWait(setRestartingMsg, update ? async () => {
+        const result = await api.updateApp()
+        if (result.message?.startsWith('更新失败')) {
+          toast.error(result.message)
+          return false
+        }
+        return true
+      } : undefined)
+    } finally {
       setRestartingMsg('')
+      setServiceAction(false)
     }
   }
 
@@ -1337,7 +1355,8 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                 <span className="text-amber-300">插件变更需重启 ANI-RSS 后生效</span>
                 <button
                   type="button"
-                  onClick={handleRestart}
+                  disabled={serviceAction}
+                  onClick={() => handleRestart()}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 font-medium text-black hover:bg-amber-400"
                 >
                   <RotateCw className="h-3.5 w-3.5" />
@@ -1771,10 +1790,8 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                 {aboutInfo?.update && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await api.updateApp()
-                      await restartAndWait((msg) => setRestartingMsg(msg))
-                    }}
+                    disabled={serviceAction}
+                    onClick={() => handleRestart(true)}
                     className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-500 px-4 text-xs font-medium text-white hover:bg-emerald-400"
                   >
                     <Download className="h-3.5 w-3.5" />
@@ -1794,7 +1811,8 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                 </button>
                 <button
                   type="button"
-                  onClick={handleRestart}
+                  disabled={serviceAction}
+                  onClick={() => handleRestart()}
                   className="inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-500 px-4 text-xs font-medium text-white hover:bg-indigo-400"
                 >
                   <RotateCw className="h-3.5 w-3.5" />
@@ -1802,6 +1820,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                 </button>
                 <button
                   type="button"
+                  disabled={serviceAction}
                   onClick={async () => {
                     await api.stop(1)
                     toast.warning('已发送关闭指令')

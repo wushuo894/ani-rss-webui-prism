@@ -13,7 +13,7 @@ import {
 import { toast } from 'sonner'
 import type { AniItem, RssSourceAnime, RssSourceGroup, RssSourceId, RssSubscriptionType } from '@/types/ani'
 import { api, proxyImage } from '@/lib/api'
-import { getRssMatchRules, RSS_SUBSCRIPTION_TYPES, scopeRssMatchRules } from '@/lib/rss'
+import { getRssMatchRules, getSubscribedRssUrls, RSS_SUBSCRIPTION_TYPES, scopeRssMatchRules } from '@/lib/rss'
 import { AddAniDialog } from '@/components/AddAniDialog'
 import { BatchAddAniDialog, type BatchQueueGroup } from '@/components/BatchAddAniDialog'
 import { RssMatchSelect } from '@/components/RssMatchSelect'
@@ -128,7 +128,7 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set())
   const [addingRss, setAddingRss] = useState('')
   const [subscribedRss, setSubscribedRss] = useState<Set<string>>(new Set())
-  const [previewAni, setPreviewAni] = useState<{ ani: AniItem; rss: string } | null>(null)
+  const [previewAni, setPreviewAni] = useState<AniItem | null>(null)
 
   // 跨番剧批量订阅队列
   const [queue, setQueue] = useState<QueuedSub[]>([])
@@ -220,7 +220,7 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
       if (parsed.data) {
         const rules = getRssMatchRules(group, matchChoices[group.rss] ?? -1)
         const match = scopeRssMatchRules(parsed.data.subgroup || group.name, rules)
-        setPreviewAni({ ani: { ...parsed.data, match: [...(parsed.data.match || []), ...match] }, rss: group.rss })
+        setPreviewAni({ ...parsed.data, match: [...(parsed.data.match || []), ...match] })
       }
     } finally {
       setAddingRss('')
@@ -255,13 +255,20 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
           url: r.rss,
           offset: 0,
         })),
-        allRss: items.map((i) => i.rss),
         standbyMatch: rest.flatMap((item) => scopeRssMatchRules(item.subgroup, item.match)),
       }
     })
 
     setBatchGroups(nextGroups)
     setBatchDialogOpen(true)
+  }
+
+  /** 只标记实际保存的源，用户在预览里移除的源继续留在队列。 */
+  const markSubscribed = (urls: string[]) => {
+    const added = new Set(urls)
+    setSubscribedRss((prev) => new Set([...prev, ...added]))
+    setQueue((prev) => prev.filter((item) => !added.has(item.rss)))
+    onSubscribed()
   }
 
   return (
@@ -588,15 +595,9 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
       {/* 订阅预览与确认弹窗 */}
       <AddAniDialog
         open={Boolean(previewAni)}
-        initialParsed={previewAni?.ani || null}
+        initialParsed={previewAni}
         onClose={() => setPreviewAni(null)}
-        onAdded={() => {
-          if (previewAni) {
-            setSubscribedRss((prev) => new Set(prev).add(previewAni.rss))
-            setQueue((prev) => prev.filter((q) => q.rss !== previewAni.rss))
-          }
-          onSubscribed()
-        }}
+        onAdded={(ani) => markSubscribed(getSubscribedRssUrls(ani))}
       />
 
       {/* 批量预览与确认弹窗 */}
@@ -604,16 +605,7 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
         open={batchDialogOpen}
         groups={batchGroups}
         onClose={() => setBatchDialogOpen(false)}
-        onItemAdded={(rssList) => {
-          const addedSet = new Set(rssList)
-          setSubscribedRss((prev) => {
-            const next = new Set(prev)
-            rssList.forEach((r) => next.add(r))
-            return next
-          })
-          setQueue((prev) => prev.filter((q) => !addedSet.has(q.rss)))
-        }}
-        onAllDone={onSubscribed}
+        onItemAdded={markSubscribed}
       />
     </div>
   )
