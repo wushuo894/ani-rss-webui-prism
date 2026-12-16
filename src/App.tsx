@@ -130,7 +130,17 @@ export function App() {
   const activeDownloadCount = useMemo(
     () =>
       torrents.filter((t) =>
-        ['downloading', 'forcedDL', 'metaDL', 'stalledDL', 'queuedDL'].includes(t.state),
+        [
+          'downloading',
+          'forcedDL',
+          'forcedMetaDL',
+          'metaDL',
+          'stalledDL',
+          'checkingDL',
+          'queuedDL',
+          'allocating',
+          'moving',
+        ].includes(t.state),
       ).length,
     [torrents],
   )

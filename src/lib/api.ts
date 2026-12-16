@@ -203,7 +203,7 @@ export const api = {
       'POST',
     ),
   refreshAll: () => request<void>('api/refreshAll', 'POST'),
-  refreshAni: (ani: AniItem) => request<void>('api/refreshAni', 'POST', ani),
+  refreshAni: (ani: Pick<AniItem, 'id'>) => request<void>('api/refreshAni', 'POST', { id: ani.id }),
   refreshCover: (ani: AniItem) => request<string>('api/refreshCover', 'POST', ani),
   getThemoviedbName: (dto: { title?: string; ova?: boolean; tmdbId?: string }) =>
     request<{
@@ -229,7 +229,8 @@ export const api = {
     if (token) headers.Authorization = token
     const resp = await fetch('api/upload', { method: 'POST', headers, body: formData })
     const res = (await resp.json()) as ApiResult<string>
-    if (res.code === 200) return res
+    if (res.code >= 200 && res.code < 300) return res
+    if (res.code === 403) setAuthToken('')
     toast.error(res.message || '上传失败')
     throw new Error(res.message || '上传失败')
   },
@@ -241,7 +242,8 @@ export const api = {
     if (token) headers.Authorization = token
     const resp = await fetch('api/importBackup', { method: 'POST', headers, body: formData })
     const res = (await resp.json()) as ApiResult<void>
-    if (res.code === 200) return res
+    if (res.code >= 200 && res.code < 300) return res
+    if (res.code === 403) setAuthToken('')
     toast.error(res.message || '导入备份失败')
     throw new Error(res.message || '导入备份失败')
   },
@@ -339,6 +341,7 @@ export const api = {
     })
     const res = (await response.json()) as ApiResult<void>
     if (res.code >= 200 && res.code < 300) return res
+    if (res.code === 403) setAuthToken('')
     toast.error(res.message || '上传插件失败')
     throw new Error(res.message || `HTTP ${res.code}`)
   },
