@@ -10,6 +10,7 @@
     --prism-border: rgba(15, 23, 42, 0.08);
     --prism-text: #0f172a;
     --prism-muted: #64748b;
+    --prism-safe-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .dark {
@@ -27,6 +28,21 @@
     height: 100%;
     background-color: var(--prism-bg);
     color: var(--prism-text);
+  }
+}
+
+/* 保持移动浏览器的文字比例，避免横竖屏切换时自动放大文字。 */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* iOS Safari 聚焦小字号输入框时会放大页面，触屏设备统一使用至少 16px。 */
+@media (hover: none) and (pointer: coarse) {
+  input:is(:not([type]), [type='text'], [type='password'], [type='search'], [type='number'], [type='url'], [type='email'], [type='tel']),
+  textarea,
+  select {
+    font-size: 16px;
   }
 }
 

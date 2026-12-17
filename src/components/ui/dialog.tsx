@@ -112,7 +112,7 @@ export function SheetContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
-          'fixed top-0 right-0 bottom-0 z-50 flex w-full max-w-2xl flex-col overflow-hidden border-l border-[var(--prism-border)] bg-[var(--prism-surface)] text-[var(--prism-text)] shadow-2xl outline-none',
+          'fixed top-0 right-0 bottom-0 z-50 flex w-full max-w-2xl flex-col overflow-hidden border-l border-[var(--prism-border)] bg-[var(--prism-surface)] pb-[var(--prism-safe-bottom)] text-[var(--prism-text)] shadow-2xl outline-none',
           className,
         )}
         {...props}

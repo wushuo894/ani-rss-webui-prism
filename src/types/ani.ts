@@ -19,6 +19,7 @@ export interface AniItem {
   jpTitle?: string
   mikanTitle?: string
   pinyin?: string
+  pinyinInitials?: string
   season: number
   offset: number
   week: number // 1=周日, 2=周一 ... 7=周六

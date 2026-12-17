@@ -20,6 +20,7 @@ import {
 import { toast } from 'sonner'
 import type { AniItem } from '@/types/ani'
 import { api, resolveCoverUrl } from '@/lib/api'
+import { matchesAniSearch } from '@/lib/utils'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -127,15 +128,12 @@ export function HomePage({
   }
 
   const filtered = useMemo(() => {
-    const q = keyword.trim().toLowerCase()
     return aniList.filter((item) => {
       if (statusFilter === 'enabled' && !item.enable) return false
       if (statusFilter === 'disabled' && item.enable) return false
       if (weekFilter !== 0 && item.week !== weekFilter) return false
       if (dateFilter !== 'all' && getYearMonth(item) !== dateFilter) return false
-      if (!q) return true
-      const hay = `${item.title || ''} ${item.jpTitle || ''} ${item.pinyin || ''} ${item.subgroup || ''}`.toLowerCase()
-      return hay.includes(q)
+      return matchesAniSearch(item, keyword)
     })
   }, [aniList, statusFilter, weekFilter, dateFilter, keyword])
 
@@ -602,7 +600,7 @@ export function HomePage({
 
       {/* 批量操作悬浮栏 */}
       {batchMode && (
-        <div className="fixed right-4 bottom-20 left-4 z-30 mx-auto max-w-3xl rounded-2xl border border-indigo-500/35 bg-[var(--prism-surface)]/95 p-3 shadow-2xl backdrop-blur-xl md:bottom-6">
+        <div className="fixed right-4 bottom-[calc(5rem+var(--prism-safe-bottom))] left-4 z-30 mx-auto max-w-3xl rounded-2xl border border-indigo-500/35 bg-[var(--prism-surface)]/95 p-3 shadow-2xl backdrop-blur-xl md:bottom-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs">
               <button

@@ -438,7 +438,7 @@ export function DiscoverPage({ onSubscribed }: DiscoverPageProps) {
         const uniqueAnimes = new Set(queue.map((q) => q.animeKey)).size
         const standbyCount = Math.max(0, queue.length - uniqueAnimes)
         return (
-          <div className="fixed right-4 bottom-20 left-4 z-30 mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-500/40 bg-[var(--prism-surface)]/95 px-4 py-3 shadow-2xl backdrop-blur-xl md:bottom-6">
+          <div className="fixed right-4 bottom-[calc(5rem+var(--prism-safe-bottom))] left-4 z-30 mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-500/40 bg-[var(--prism-surface)]/95 px-4 py-3 shadow-2xl backdrop-blur-xl md:bottom-6">
             <div className="text-xs">
               已选
               <strong className="mx-1 font-mono text-indigo-400">{uniqueAnimes}</strong>

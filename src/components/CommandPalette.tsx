@@ -13,6 +13,7 @@ import {
 import type { AniItem } from '@/types/ani'
 import type { ThemeMode } from '@/lib/theme'
 import { resolveCoverUrl } from '@/lib/api'
+import { matchesAniSearch } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 
@@ -61,10 +62,7 @@ export function CommandPalette({
     const q = query.trim().toLowerCase()
     if (!q) return aniList.slice(0, 6)
     return aniList
-      .filter((item) => {
-        const hay = `${item.title || ''} ${item.jpTitle || ''} ${item.pinyin || ''} ${item.subgroup || ''}`.toLowerCase()
-        return hay.includes(q)
-      })
+      .filter((item) => matchesAniSearch(item, q))
       .slice(0, 8)
   }, [aniList, query])
 

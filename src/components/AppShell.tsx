@@ -151,13 +151,13 @@ export function AppShell({
         </div>
       </header>
 
-      {/* 主内容区（移动端底部预留 Tab Bar 空间） */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 pb-24 sm:px-6 md:pb-10">
+      {/* 移动端为底部导航和 Home 指示条一起预留空间。 */}
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-5 pb-[calc(6rem+var(--prism-safe-bottom))] sm:px-6 md:pb-10">
         {children}
       </main>
 
       {/* 移动端底部 4 栏固定导航 */}
-      <nav className="fixed right-0 bottom-0 left-0 z-30 border-t border-[var(--prism-border)] bg-[var(--prism-surface)]/92 backdrop-blur-xl md:hidden">
+      <nav className="fixed right-0 bottom-0 left-0 z-30 border-t border-[var(--prism-border)] bg-[var(--prism-surface)]/92 pb-[var(--prism-safe-bottom)] backdrop-blur-xl md:hidden">
         <div className="grid grid-cols-4 px-2 py-1.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon
