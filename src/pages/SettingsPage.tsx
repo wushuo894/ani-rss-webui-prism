@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bell,
@@ -315,6 +315,8 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   })
   const [logLevel, setLogLevel] = useState<string>('ALL')
   const [logKeyword, setLogKeyword] = useState('')
+  const logViewportRef = useRef<HTMLDivElement>(null)
+  const followLatestLog = useRef(true)
 
   // 本地版本与 GitHub 更新分开查询，更新查询失败时仍能显示本地版本。
   const { data: aboutInfo } = useQuery({
@@ -350,15 +352,26 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
 
   const filteredLogs = useMemo(() => {
     const q = logKeyword.trim().toLowerCase()
-    return [...logList]
-      .reverse()
+    // 沿用内置 WebUI 的写入顺序，保留最近的匹配日志，让新日志出现在底部。
+    return logList
       .filter((l) => {
         if (logLevel !== 'ALL' && l.level !== logLevel) return false
         if (!q) return true
         return `${l.message} ${l.loggerName} ${l.threadName}`.toLowerCase().includes(q)
       })
-      .slice(0, 400)
+      .slice(-400)
   }, [logList, logLevel, logKeyword])
+
+  // 进入日志页时定位到最新记录，浏览历史时保留滚动位置。
+  useLayoutEffect(() => {
+    const viewport = logViewportRef.current
+    if (section !== 'logs' || !filteredLogs.length) {
+      followLatestLog.current = true
+    }
+    if (viewport && followLatestLog.current) {
+      viewport.scrollTop = viewport.scrollHeight
+    }
+  }, [section, filteredLogs])
 
   const updateCfg = <K extends keyof AppConfig>(key: K, value: AppConfig[K]) => {
     setCfg((prev) => (prev ? { ...prev, [key]: value } : prev))
@@ -1652,7 +1665,14 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
               </div>
             </div>
 
-            <div className="h-[60vh] overflow-y-auto rounded-xl border border-[var(--prism-border)] bg-black/50 p-3 font-mono text-[11px] leading-relaxed">
+            <div
+              ref={logViewportRef}
+              onScroll={({ currentTarget }) => {
+                const { scrollHeight, scrollTop, clientHeight } = currentTarget
+                followLatestLog.current = scrollHeight - scrollTop - clientHeight < 64
+              }}
+              className="h-[60vh] overflow-y-auto rounded-xl border border-[var(--prism-border)] bg-black/50 p-3 font-mono text-[11px] leading-relaxed"
+            >
               {filteredLogs.length === 0 ? (
                 <div className="py-12 text-center text-zinc-500">暂无日志记录</div>
               ) : (
