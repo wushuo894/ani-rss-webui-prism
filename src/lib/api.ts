@@ -5,6 +5,7 @@ import type {
   AniItem,
   ApiResult,
   AppConfig,
+  AppUpdateInfo,
   BgmMeInfo,
   DownloadPluginMeta,
   EmbyViewItem,
@@ -201,10 +202,14 @@ export const api = {
       clearTimeout(timer)
     }
   },
+  /** 读取当前版本和 Git 构建信息。 */
   about: () => request<AboutInfo>('api/about', 'POST'),
+  /** 单独查询 GitHub 发布信息。 */
+  checkUpdate: () => request<AppUpdateInfo>('api/checkUpdate', 'POST'),
   jvm: () => request<JvmInfo>('api/jvm', 'POST'),
   verifyNo: (outTradeNo: string) => request<void>('api/verifyNo', 'POST', { outTradeNo }),
-  stop: (status: 0 | 1) => request<void>(`api/stop?status=${status}`, 'POST'),
+  restart: () => request<void>('api/service/restart', 'POST'),
+  shutdown: () => request<void>('api/service/stop', 'POST'),
 
   // 订阅
   listAni: () => request<ListAniResponse | AniItem[]>('api/listAni', 'POST'),
@@ -393,7 +398,7 @@ export const api = {
 export async function restartAndWait(
   onProgress: (msg: string) => void,
   trigger: () => Promise<boolean> = async () => {
-    await api.stop(0)
+    await api.restart()
     return true
   },
 ) {

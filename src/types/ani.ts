@@ -276,12 +276,19 @@ export interface JvmInfo {
 
 export interface AboutInfo {
   version: string
+  gitInfo?: {
+    branch?: string
+    shortCommitId?: string
+    commitId?: string
+  }
+}
+
+export interface AppUpdateInfo {
   latest?: string
-  update?: boolean
+  update: boolean
   markdownBody?: string
-  commit?: string
-  branch?: string
-  [key: string]: unknown
+  date?: string
+  formatSize?: string
 }
 
 export interface NotificationItem {
@@ -417,10 +424,9 @@ export interface AppConfig {
   ipWhitelistStr?: string
   apiKey?: string
 
-  // 备份、捐赠与更新
+  // 备份与捐赠
   configBackup?: boolean
   configBackupDay?: number
-  autoUpdate?: boolean
   outTradeNo?: string
   expirationTime?: number
   verifyExpirationTime?: boolean

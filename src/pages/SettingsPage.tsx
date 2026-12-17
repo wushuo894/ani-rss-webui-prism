@@ -316,16 +316,25 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   const [logLevel, setLogLevel] = useState<string>('ALL')
   const [logKeyword, setLogKeyword] = useState('')
 
-  // 关于与 JVM
-  const {
-    data: aboutInfo,
-    isFetching: aboutFetching,
-    refetch: refetchAbout,
-  } = useQuery({
+  // 本地版本与 GitHub 更新分开查询，更新查询失败时仍能显示本地版本。
+  const { data: aboutInfo } = useQuery({
     queryKey: ['about'],
     queryFn: async () => (await api.about()).data,
     enabled: section === 'about',
   })
+  const {
+    data: updateInfo,
+    isFetching: updateFetching,
+    isError: updateError,
+    refetch: refetchUpdate,
+  } = useQuery({
+    queryKey: ['appUpdate'],
+    queryFn: async () => (await api.checkUpdate()).data,
+    enabled: section === 'about',
+    retry: false,
+  })
+  const availableUpdate = !updateError && updateInfo?.update ? updateInfo : null
+  const gitIdentity = [aboutInfo?.gitInfo?.branch, aboutInfo?.gitInfo?.shortCommitId].filter(Boolean).join(' · ')
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
   const [serviceConfirm, setServiceConfirm] = useState<'restart' | 'shutdown' | null>(null)
   const {
@@ -609,7 +618,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     if (serviceAction) return
     setServiceAction(true)
     try {
-      await api.stop(1)
+      await api.shutdown()
       toast.warning('已发送关闭指令，服务将在 3 秒后停止')
     } catch {
       // 错误提示由 api 层统一弹出
@@ -1813,20 +1822,19 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                   <div className="mt-1 font-mono text-base font-semibold">
                     v{aboutInfo?.version || '-'}
                   </div>
-                  {aboutInfo?.branch && (
+                  {gitIdentity && (
                     <div className="mt-0.5 font-mono text-[10px] text-[var(--prism-muted)]">
-                      {aboutInfo.branch}
-                      {aboutInfo.commit ? ` · ${String(aboutInfo.commit).slice(0, 7)}` : ''}
+                      {gitIdentity}
                     </div>
                   )}
                 </div>
                 <div className="rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/60 p-3.5">
                   <div className="text-[11px] text-[var(--prism-muted)]">最新版本</div>
                   <div className="mt-1 font-mono text-base font-semibold text-indigo-400">
-                    {aboutInfo?.latest ? `v${aboutInfo.latest}` : '已是最新'}
+                    {updateFetching ? '正在检查…' : updateError ? '检查更新失败' : updateInfo?.latest ? `v${updateInfo.latest}` : '—'}
                   </div>
                   <div className="mt-0.5 text-[10px] text-[var(--prism-muted)]">
-                    {aboutInfo?.update ? '发现新版本可升级' : '当前已是最新发行版'}
+                    {!updateFetching && !updateError && updateInfo && (availableUpdate ? '发现新版本可升级' : '当前没有可用更新')}
                   </div>
                 </div>
                 <div className="rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/60 p-3.5">
@@ -1881,17 +1889,17 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
               {/* 服务操作按钮 */}
               <div className="flex flex-wrap gap-2 pt-1">
                 <Button
-                  variant={aboutInfo?.update ? 'success' : 'secondary'}
+                  variant={availableUpdate ? 'success' : 'secondary'}
                   size="md"
                   disabled={serviceAction}
                   onClick={() => setUpdateDialogOpen(true)}
                 >
-                  {aboutFetching ? (
+                  {updateFetching ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <Download className="h-3.5 w-3.5" />
                   )}
-                  {aboutInfo?.update ? `发现新版本 v${aboutInfo.latest}` : '检查更新'}
+                  {availableUpdate ? `发现新版本 v${availableUpdate.latest}` : '版本更新'}
                 </Button>
                 <Button
                   variant="secondary"
@@ -1932,40 +1940,44 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                 <DialogHeader
                   title="版本更新"
                   description={
-                    aboutInfo?.update
-                      ? `发现新版本 v${aboutInfo.latest}，支持一键在线下载升级`
+                    availableUpdate
+                      ? `发现新版本 v${availableUpdate.latest}，支持一键在线下载升级`
                       : '查看当前版本状态与发行说明'
                   }
                 />
                 <div className="space-y-3 px-5 py-4 text-xs">
-                  {aboutInfo?.update ? (
+                  {updateFetching ? (
+                    <p className="py-4 text-center text-[var(--prism-muted)]">正在检查更新…</p>
+                  ) : updateError ? (
+                    <p className="py-4 text-center text-[var(--prism-muted)]">检查更新失败，请重试。</p>
+                  ) : availableUpdate ? (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
                         <div className="flex items-center gap-2 font-mono text-sm font-semibold">
-                          <span className="text-[var(--prism-muted)]">v{aboutInfo.version}</span>
+                          <span className="text-[var(--prism-muted)]">v{aboutInfo?.version || '-'}</span>
                           <span className="text-[var(--prism-muted)]">→</span>
                           <a
-                            href={`https://github.com/wushuo894/ani-rss/releases/tag/v${aboutInfo.latest}`}
+                            href={`https://github.com/wushuo894/ani-rss/releases/tag/v${availableUpdate.latest}`}
                             target="_blank"
                             rel="noreferrer"
                             className="text-emerald-400 hover:underline"
                           >
-                            v{aboutInfo.latest}
+                            v{availableUpdate.latest}
                           </a>
                           <Badge variant="success">NEW</Badge>
                         </div>
                         <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--prism-muted)]">
-                          {Boolean(aboutInfo.date) && <span>{String(aboutInfo.date)}</span>}
-                          {Boolean(aboutInfo.formatSize) && <span>{String(aboutInfo.formatSize)}</span>}
+                          {availableUpdate.date && <span>{availableUpdate.date}</span>}
+                          {availableUpdate.formatSize && <span>{availableUpdate.formatSize}</span>}
                         </div>
                       </div>
 
-                      {aboutInfo.markdownBody && (
+                      {availableUpdate.markdownBody && (
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-[11px] text-[var(--prism-muted)]">
                             <span>更新内容</span>
                             <a
-                              href={`https://github.com/wushuo894/ani-rss/releases/tag/v${aboutInfo.latest}`}
+                              href={`https://github.com/wushuo894/ani-rss/releases/tag/v${availableUpdate.latest}`}
                               target="_blank"
                               rel="noreferrer"
                               className="inline-flex items-center gap-1 text-indigo-400 hover:underline"
@@ -1975,7 +1987,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                             </a>
                           </div>
                           <div className="max-h-72 overflow-y-auto rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/60 p-3.5">
-                            <MarkdownView content={aboutInfo.markdownBody} />
+                            <MarkdownView content={availableUpdate.markdownBody} />
                           </div>
                         </div>
                       )}
@@ -1983,7 +1995,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                   ) : (
                     <div className="flex flex-col items-center gap-2 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/40 py-8 text-center">
                       <CheckCircle2 className="h-8 w-8 text-emerald-400" />
-                      <div className="text-sm font-semibold">当前已是最新版本</div>
+                      <div className="text-sm font-semibold">当前没有可用更新</div>
                       <div className="font-mono text-[11px] text-[var(--prism-muted)]">
                         v{aboutInfo?.version || '-'}
                       </div>
@@ -1994,20 +2006,21 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={aboutFetching}
+                    disabled={updateFetching}
                     onClick={async () => {
-                      const res = await refetchAbout()
+                      const res = await refetchUpdate()
+                      if (res.isError) return
                       if (res.data?.update) {
                         toast.success(`发现新版本 v${res.data.latest}`)
                       } else {
-                        toast.info('当前已是最新版本')
+                        toast.info('当前没有可用更新')
                       }
                     }}
                   >
-                    <RefreshCw className={`h-3.5 w-3.5 ${aboutFetching ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`h-3.5 w-3.5 ${updateFetching ? 'animate-spin' : ''}`} />
                     重新检查
                   </Button>
-                  {aboutInfo?.update ? (
+                  {availableUpdate && !updateFetching ? (
                     <Button
                       variant="primary"
                       size="sm"
@@ -2015,7 +2028,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                       onClick={() => handleRestart(true)}
                     >
                       <Download className="h-3.5 w-3.5" />
-                      立即更新至 v{aboutInfo.latest}
+                      立即更新至 v{availableUpdate.latest}
                     </Button>
                   ) : (
                     <Button variant="primary" size="sm" onClick={() => setUpdateDialogOpen(false)}>
