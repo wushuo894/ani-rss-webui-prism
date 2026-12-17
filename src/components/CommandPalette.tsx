@@ -136,24 +136,24 @@ export function CommandPalette({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="top-[18vh] translate-y-0">
+      <DialogContent className="top-[15vh] max-w-2xl translate-y-0">
         <DialogTitle className="sr-only">全局命令面板</DialogTitle>
         <DialogDescription className="sr-only">搜索番剧或执行快捷操作</DialogDescription>
-        <div className="flex items-center gap-3 border-b border-[var(--prism-border)] px-4 py-3">
-          <Search className="h-4 w-4 shrink-0 text-[var(--prism-muted)]" />
+        <div className="flex items-center gap-3.5 border-b border-[var(--prism-border)] px-5 py-3.5">
+          <Search className="h-5 w-5 shrink-0 text-[var(--prism-muted)]" />
           <Input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索番剧（支持拼音）、命令或页面…"
-            className="h-auto border-0 bg-transparent px-0 text-sm focus:ring-0"
+            className="h-10 border-0 bg-transparent px-0 text-base shadow-none focus:ring-0 focus-visible:ring-0"
           />
-          <kbd className="rounded-md border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--prism-muted)]">
+          <kbd className="rounded-md border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-2 py-1 font-mono text-[11px] text-[var(--prism-muted)]">
             ESC
           </kbd>
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto p-2">
+        <div className="max-h-[62vh] overflow-y-auto p-2.5">
           {matchedAni.length > 0 && (
             <div className="mb-2">
               <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--prism-muted)]">
