@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronDown,
-  Copy,
   ExternalLink,
   Eye,
-  FastForward,
   Film,
   Image as ImageIcon,
   Loader2,
@@ -24,7 +22,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { AniItem, PlayItem } from '@/types/ani'
-import { api, resolveCoverUrl, toApiFile, type AniMovePaths } from '@/lib/api'
+import { api, resolveCoverUrl, type AniMovePaths } from '@/lib/api'
 import {
   AniFormEditor,
   buildAniDraft,
@@ -35,6 +33,7 @@ import {
 import { PreviewAniDialog } from '@/components/PreviewAniDialog'
 import { CoverPickerDialog } from '@/components/CoverPickerDialog'
 import { BgmRateDialog } from '@/components/BgmRateDialog'
+import { EpisodePlayerDialog } from '@/components/EpisodePlayerDialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -62,7 +61,7 @@ const WEEK_LABELS: Record<number, string> = {
 export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProps) {
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<'episodes' | 'edit' | 'standby'>('episodes')
-  const [activePlay, setActivePlay] = useState<(PlayItem & { src: string }) | null>(null)
+  const [activePlay, setActivePlay] = useState<PlayItem | null>(null)
   const [busy, setBusy] = useState<string>('')
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleteFiles, setDeleteFiles] = useState(false)
@@ -76,7 +75,6 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
   const [rateOpen, setRateOpen] = useState(false)
   const [draft, setDraft] = useState<AniDraft | null>(null)
   const editingBase = useRef<AniItem | null>(null)
-  const videoRef = useRef<HTMLVideoElement | null>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -212,35 +210,8 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
   }
 
   const openEpisode = (ep: PlayItem) => {
-    setActivePlay({ ...ep, src: toApiFile(ep.filename) })
+    setActivePlay(ep)
   }
-
-  const copyStreamUrl = async (src: string) => {
-    try {
-      await navigator.clipboard.writeText(src)
-      toast.success('已复制直链地址')
-    } catch {
-      toast.error('复制失败，请手动复制')
-    }
-  }
-
-  const skipOp = () => {
-    if (videoRef.current) {
-      videoRef.current.currentTime += 85
-      toast.info('已快进 85 秒')
-    }
-  }
-
-  const externalPlayers = activePlay
-    ? [
-        { name: 'PotPlayer', href: `potplayer://${activePlay.src}` },
-        { name: 'IINA', href: `iina://weblink?url=${encodeURIComponent(activePlay.src)}` },
-        { name: 'VLC', href: `vlc://${activePlay.src}` },
-        { name: 'MPV', href: `mpvplay://${activePlay.src}` },
-        { name: 'Infuse', href: `infuse://x-callback-url/play?url=${encodeURIComponent(activePlay.src)}` },
-        { name: '弹弹Play', href: `ddplay:${encodeURIComponent(activePlay.src)}|filePath=${activePlay.name}` },
-      ]
-    : []
 
   return (
     <Dialog open={Boolean(ani)} onOpenChange={(open) => !open && onClose()}>
@@ -502,51 +473,6 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
         <div className="flex-1 overflow-y-auto p-5">
           {tab === 'episodes' && (
             <div className="space-y-4">
-              {activePlay && (
-                <div className="overflow-hidden rounded-2xl border border-[var(--prism-border)] bg-black">
-                  <video
-                    ref={videoRef}
-                    key={activePlay.src}
-                    src={activePlay.src}
-                    controls
-                    playsInline
-                    className="aspect-video w-full bg-black"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[var(--prism-surface-2)] px-3 py-2.5">
-                    <div className="min-w-0 flex-1 truncate text-xs font-medium">{activePlay.title}</div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={skipOp}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-500/15 px-2.5 py-1 text-xs font-medium text-indigo-400 hover:bg-indigo-500/25"
-                      >
-                        <FastForward className="h-3 w-3" />
-                        +85s
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copyStreamUrl(activePlay.src)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--prism-border)] px-2.5 py-1 text-xs text-[var(--prism-muted)] hover:text-[var(--prism-text)]"
-                      >
-                        <Copy className="h-3 w-3" />
-                        复制直链
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 border-t border-[var(--prism-border)] bg-[var(--prism-surface)] px-3 py-2">
-                    {externalPlayers.map((p) => (
-                      <a
-                        key={p.name}
-                        href={p.href}
-                        className="rounded-lg border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-2.5 py-1 text-[11px] font-medium text-[var(--prism-muted)] transition hover:border-indigo-500/40 hover:text-[var(--prism-text)]"
-                      >
-                        {p.name}
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {episodesLoading ? (
                 <div className="space-y-2">
                   {[1, 2, 3, 4].map((i) => (
@@ -665,6 +591,13 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
           ani={ani}
           onClose={() => setRateOpen(false)}
           onRated={onUpdated}
+        />
+        <EpisodePlayerDialog
+          aniTitle={ani.title}
+          episodes={episodes}
+          episode={activePlay}
+          onSelectEpisode={openEpisode}
+          onClose={() => setActivePlay(null)}
         />
       </SheetContent>
     </Dialog>
