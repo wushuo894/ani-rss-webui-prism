@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Coffee,
   Copy,
   Cpu,
@@ -339,6 +340,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
   const gitIdentity = [aboutInfo?.gitInfo?.branch, aboutInfo?.gitInfo?.shortCommitId].filter(Boolean).join(' · ')
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
   const [serviceConfirm, setServiceConfirm] = useState<'restart' | 'shutdown' | null>(null)
+  const [showJvmArgs, setShowJvmArgs] = useState(false)
   const {
     data: jvmInfo,
     isFetching: jvmFetching,
@@ -348,6 +350,34 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
     queryFn: async () => (await api.jvm()).data,
     enabled: section === 'about',
   })
+
+  const handleCopyDiagnosticInfo = async () => {
+    if (!jvmInfo) return
+    const heapPct =
+      jvmInfo.heapMax > 0 ? Math.min(100, Math.round((jvmInfo.heapUsed / jvmInfo.heapMax) * 100)) : 0
+    const gcSummary = (jvmInfo.gcList || [])
+      .map((gc) => `${gc.name}(${gc.collectionCount}次/${gc.collectionTime}ms)`)
+      .join(', ')
+    const lines = [
+      `- **ANI-RSS**: v${aboutInfo?.version || '-'}${gitIdentity ? ` (${gitIdentity})` : ''}`,
+      `- **JDK**: ${jvmInfo.javaVersion}${jvmInfo.javaVendor ? ` (${jvmInfo.javaVendor})` : ''}`,
+      `- **JVM**: ${jvmInfo.vmName || '-'}${jvmInfo.vmVersion ? ` (${jvmInfo.vmVersion})` : ''}`,
+      `- **OS**: ${[jvmInfo.osName, jvmInfo.osVersion].filter(Boolean).join(' ')} (${jvmInfo.osArch || '-'}, ${jvmInfo.availableProcessors ?? '-'} cores)`,
+      `- **Heap**: ${formatBytes(jvmInfo.heapUsed)} / ${formatBytes(jvmInfo.heapMax)} (${heapPct}%, committed ${formatBytes(jvmInfo.heapCommitted)})`,
+      `- **Non-Heap**: ${formatBytes(jvmInfo.nonHeapUsed)} (committed ${formatBytes(jvmInfo.nonHeapCommitted)}${jvmInfo.nonHeapMax > 0 ? `, max ${formatBytes(jvmInfo.nonHeapMax)}` : ''})`,
+      `- **Threads**: ${jvmInfo.threadCount} (peak ${jvmInfo.peakThreadCount}, daemon ${jvmInfo.daemonThreadCount})`,
+      `- **Uptime**: ${formatUptime(jvmInfo.uptime)}`,
+      gcSummary ? `- **GC**: ${gcSummary}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
+    try {
+      await navigator.clipboard.writeText(lines)
+      toast.success('已复制诊断信息')
+    } catch {
+      toast.error('复制失败，请检查浏览器剪贴板权限')
+    }
+  }
   const [verifyingDonate, setVerifyingDonate] = useState(false)
 
   const filteredLogs = useMemo(() => {
@@ -2111,17 +2141,28 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
             {/* JVM 与运行环境监控 */}
             <SectionCard
               title="运行环境与 JVM 状态"
-              desc="实时查看堆内存、线程数与系统运行信息"
+              desc="实时查看堆内存、线程数、GC 与系统运行参数"
               action={
-                <button
-                  type="button"
-                  disabled={jvmFetching}
-                  onClick={() => refetchJvm()}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)] px-3 text-xs font-medium hover:border-indigo-500/45 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${jvmFetching ? 'animate-spin' : ''}`} />
-                  刷新
-                </button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!jvmInfo}
+                    onClick={handleCopyDiagnosticInfo}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    复制诊断信息
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={jvmFetching}
+                    onClick={() => refetchJvm()}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${jvmFetching ? 'animate-spin' : ''}`} />
+                    刷新
+                  </Button>
+                </div>
               }
             >
               {jvmInfo ? (
@@ -2132,11 +2173,23 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                         jvmInfo.heapMax > 0
                           ? Math.min(100, Math.round((jvmInfo.heapUsed / jvmInfo.heapMax) * 100))
                           : 0
+                      const pctTextColor =
+                        heapPct >= 85
+                          ? 'text-rose-400'
+                          : heapPct >= 70
+                            ? 'text-amber-400'
+                            : 'text-indigo-400'
+                      const barColor =
+                        heapPct >= 85
+                          ? 'from-rose-500 to-orange-400'
+                          : heapPct >= 70
+                            ? 'from-amber-500 to-yellow-400'
+                            : 'from-indigo-500 to-cyan-400'
                       return (
                         <div className="rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/55 p-3">
                           <div className="flex items-center justify-between text-[11px] text-[var(--prism-muted)]">
                             <span>堆内存</span>
-                            <span className="font-mono font-semibold text-indigo-400">{heapPct}%</span>
+                            <span className={`font-mono font-semibold ${pctTextColor}`}>{heapPct}%</span>
                           </div>
                           <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
                             {formatBytes(jvmInfo.heapUsed)}
@@ -2147,9 +2200,12 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                           </div>
                           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--prism-surface)]">
                             <div
-                              className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400"
+                              className={`h-full rounded-full bg-gradient-to-r ${barColor}`}
                               style={{ width: `${heapPct}%` }}
                             />
+                          </div>
+                          <div className="mt-1.5 font-mono text-[10px] text-[var(--prism-muted)]">
+                            已提交 {formatBytes(jvmInfo.heapCommitted)}
                           </div>
                         </div>
                       )
@@ -2159,8 +2215,9 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                       <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
                         {formatBytes(jvmInfo.nonHeapUsed)}
                       </div>
-                      <div className="mt-1 font-mono text-[10px] text-[var(--prism-muted)]">
+                      <div className="mt-1.5 font-mono text-[10px] leading-relaxed text-[var(--prism-muted)]">
                         已提交 {formatBytes(jvmInfo.nonHeapCommitted)}
+                        {jvmInfo.nonHeapMax > 0 ? ` · 上限 ${formatBytes(jvmInfo.nonHeapMax)}` : ''}
                       </div>
                     </div>
                     <div className="rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/55 p-3">
@@ -2168,7 +2225,7 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                       <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
                         {jvmInfo.threadCount}
                       </div>
-                      <div className="mt-1 font-mono text-[10px] text-[var(--prism-muted)]">
+                      <div className="mt-1.5 font-mono text-[10px] text-[var(--prism-muted)]">
                         峰值 {jvmInfo.peakThreadCount} · 守护 {jvmInfo.daemonThreadCount}
                       </div>
                     </div>
@@ -2177,40 +2234,106 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                       <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
                         {formatUptime(jvmInfo.uptime)}
                       </div>
-                      <div className="mt-1 truncate font-mono text-[10px] text-[var(--prism-muted)]">
-                        {formatDateTime(jvmInfo.startTime)}
+                      <div className="mt-1.5 font-mono text-[10px] text-[var(--prism-muted)]">
+                        启动于 {formatDateTime(jvmInfo.startTime)}
                       </div>
                     </div>
                   </div>
 
+                  {/* 环境参数：上下结构完整展示，避免挤压截断 */}
                   <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/35 px-3 py-2">
-                      <span className="flex items-center gap-1.5 text-[var(--prism-muted)]">
-                        <Cpu className="h-3.5 w-3.5" />
-                        JDK 版本
-                      </span>
-                      <span className="truncate font-mono">
-                        {jvmInfo.javaVersion}
-                        {jvmInfo.javaVendor ? ` (${jvmInfo.javaVendor})` : ''}
-                      </span>
+                    <div className="space-y-1 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/35 px-3.5 py-2.5">
+                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--prism-muted)]">
+                        <Cpu className="h-3.5 w-3.5 shrink-0" />
+                        <span>JDK 版本</span>
+                      </div>
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 break-words">
+                        <span className="font-mono font-semibold">{jvmInfo.javaVersion || '-'}</span>
+                        {jvmInfo.javaVendor && (
+                          <span className="text-[11px] text-[var(--prism-muted)]">{jvmInfo.javaVendor}</span>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/35 px-3 py-2">
-                      <span className="text-[var(--prism-muted)]">操作系统</span>
-                      <span className="truncate font-mono">
-                        {jvmInfo.osName} {jvmInfo.osArch} · {jvmInfo.availableProcessors} 核
-                      </span>
+
+                    <div className="space-y-1 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/35 px-3.5 py-2.5">
+                      <div className="text-[11px] text-[var(--prism-muted)]">JVM 实现</div>
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 break-words">
+                        <span className="font-medium">{jvmInfo.vmName || '-'}</span>
+                        {jvmInfo.vmVersion && (
+                          <span className="font-mono text-[11px] text-[var(--prism-muted)]">
+                            {jvmInfo.vmVersion}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/35 px-3 py-2">
-                      <span className="text-[var(--prism-muted)]">JVM 实现</span>
-                      <span className="truncate font-mono">{jvmInfo.vmName || '-'}</span>
+
+                    <div className="space-y-1 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/35 px-3.5 py-2.5">
+                      <div className="text-[11px] text-[var(--prism-muted)]">操作系统</div>
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 break-words">
+                        <span className="font-medium">
+                          {[jvmInfo.osName, jvmInfo.osVersion].filter(Boolean).join(' ') || '-'}
+                        </span>
+                        <span className="font-mono text-[11px] text-[var(--prism-muted)]">
+                          {jvmInfo.osArch || '-'} · {jvmInfo.availableProcessors ?? '-'} 核
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/35 px-3 py-2">
-                      <span className="text-[var(--prism-muted)]">时区与编码</span>
-                      <span className="truncate font-mono">
+
+                    <div className="space-y-1 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/35 px-3.5 py-2.5">
+                      <div className="text-[11px] text-[var(--prism-muted)]">时区与编码</div>
+                      <div className="break-words font-mono font-medium">
                         {jvmInfo.timezone || '-'} · {jvmInfo.fileEncoding || '-'}
-                      </span>
+                      </div>
                     </div>
                   </div>
+
+                  {/* GC 收集器 */}
+                  {jvmInfo.gcList && jvmInfo.gcList.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/25 px-3.5 py-2.5">
+                      <div className="text-[11px] font-medium text-[var(--prism-muted)]">GC 收集器</div>
+                      <div className="flex flex-wrap gap-2">
+                        {jvmInfo.gcList.map((gc) => (
+                          <div
+                            key={gc.name}
+                            className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--prism-border)] bg-[var(--prism-surface)] px-2.5 py-1 text-[11px]"
+                          >
+                            <span className="font-medium">{gc.name}</span>
+                            <span className="font-mono text-[var(--prism-muted)]">
+                              {gc.collectionCount} 次 · {gc.collectionTime} ms
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* JVM 启动参数（折叠面板） */}
+                  {jvmInfo.inputArguments && jvmInfo.inputArguments.length > 0 && (
+                    <div className="overflow-hidden rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/25">
+                      <button
+                        type="button"
+                        onClick={() => setShowJvmArgs((v) => !v)}
+                        className="flex w-full cursor-pointer items-center justify-between px-3.5 py-2.5 text-left text-xs font-medium text-[var(--prism-muted)] transition hover:bg-[var(--prism-surface-2)]/50 hover:text-[var(--prism-text)]"
+                      >
+                        <span>JVM 启动参数（{jvmInfo.inputArguments.length} 项）</span>
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform ${showJvmArgs ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+                      {showJvmArgs && (
+                        <div className="flex flex-wrap gap-1.5 border-t border-[var(--prism-border)] px-3.5 py-3">
+                          {jvmInfo.inputArguments.map((arg, idx) => (
+                            <code
+                              key={`${arg}-${idx}`}
+                              className="break-all rounded-md border border-[var(--prism-border)] bg-[var(--prism-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--prism-text)]"
+                            >
+                              {arg}
+                            </code>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </>
               ) : (
                 <div className="py-8 text-center text-xs text-[var(--prism-muted)]">

@@ -168,16 +168,16 @@ export function CommandPalette({
                       onSelectAni(ani)
                       onClose()
                     }}
-                    className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-[var(--prism-surface-2)]"
+                    className="flex w-full cursor-pointer items-center gap-3.5 rounded-xl px-3 py-2 text-left transition hover:bg-[var(--prism-surface-2)]"
                   >
                     <img
                       src={resolveCoverUrl(ani)}
                       alt={ani.title}
-                      className="h-9 w-7 shrink-0 rounded-md object-cover"
+                      className="h-14 w-10 shrink-0 rounded-lg object-cover shadow-sm ring-1 ring-white/10"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium">{ani.title}</div>
-                      <div className="truncate text-xs text-[var(--prism-muted)]">
+                      <div className="mt-0.5 truncate text-xs text-[var(--prism-muted)]">
                         第 {ani.season} 季 · {ani.subgroup || '默认字幕组'}
                       </div>
                     </div>

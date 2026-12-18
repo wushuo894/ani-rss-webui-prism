@@ -272,7 +272,8 @@ export interface JvmInfo {
   availableProcessors?: number
   timezone?: string
   fileEncoding?: string
-  gcList?: Array<{ name: string; count: number; time: number }>
+  gcList?: Array<{ name: string; collectionCount: number; collectionTime: number }>
+  inputArguments?: string[]
 }
 
 export interface AboutInfo {
