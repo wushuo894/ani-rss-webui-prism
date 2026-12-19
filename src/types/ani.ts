@@ -435,3 +435,10 @@ export interface AppConfig {
   tryOut?: boolean
   [key: string]: unknown
 }
+
+export interface RssStatus {
+  running: boolean
+  total: number
+  completed: number
+  currentTitle: string
+}

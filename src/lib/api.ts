@@ -21,6 +21,7 @@ import type {
   RssSourceData,
   RssSourceGroup,
   RssSourceId,
+  RssStatus,
   RssSubscriptionType,
   StandbyRssItem,
   TgChatItem,
@@ -246,6 +247,7 @@ export const api = {
     ),
   refreshAll: () => request<void>('api/refreshAll', 'POST'),
   refreshAni: (ani: Pick<AniItem, 'id'>) => request<void>('api/refreshAni', 'POST', { id: ani.id }),
+  rssStatus: () => request<RssStatus>('api/rssStatus', 'GET', undefined, { silent: true }),
   refreshCover: (ani: AniItem) => request<string>('api/refreshCover', 'POST', ani),
   getThemoviedbName: (dto: { title?: string; ova?: boolean; tmdbId?: string }) =>
     request<{

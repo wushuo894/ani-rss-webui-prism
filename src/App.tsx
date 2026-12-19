@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Toaster, toast } from 'sonner'
-import type { AniItem } from '@/types/ani'
+import type { AniItem, RssStatus } from '@/types/ani'
 import { api, getAuthToken, setAuthToken, subscribeAuth } from '@/lib/api'
 import { useTheme } from '@/lib/theme'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -158,17 +158,46 @@ function MainApp() {
     [torrents],
   )
 
+  const { data: rssStatus } = useQuery<RssStatus>({
+    queryKey: ['rssStatus'],
+    queryFn: async () => {
+      const data = (await api.rssStatus()).data
+      return {
+        running: Boolean(data?.running),
+        total: Number(data?.total) || 0,
+        completed: Number(data?.completed) || 0,
+        currentTitle: data?.currentTitle || '',
+      }
+    },
+    enabled: authed,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.running ? 1000 : 10000),
+  })
+
+  const prevRssRunning = useRef(false)
+  useEffect(() => {
+    const running = Boolean(rssStatus?.running)
+    if (prevRssRunning.current && !running) {
+      // 刷新刚完成时自动拉取最新订阅列表
+      queryClient.invalidateQueries({ queryKey: ['aniList'] })
+    }
+    prevRssRunning.current = running
+  }, [rssStatus?.running, queryClient])
+
   const selectedAni: AniItem | null = useMemo(
     () => (selectedAniId ? aniList.find((a) => a.id === selectedAniId) || null : null),
     [aniList, selectedAniId],
   )
 
   const handleRefreshAll = async () => {
+    if (refreshingAll || rssStatus?.running) return
     setRefreshingAll(true)
     try {
       await api.refreshAll()
       toast.success('已触发全量 RSS 刷新')
-      queryClient.invalidateQueries({ queryKey: ['aniList'] })
+      setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ['rssStatus'] })
+      }, 250)
     } finally {
       setRefreshingAll(false)
     }
@@ -207,6 +236,7 @@ function MainApp() {
           onOpenCommand={() => setCommandOpen(true)}
           onRefreshAll={handleRefreshAll}
           refreshing={refreshingAll}
+          rssStatus={rssStatus}
           activeDownloadCount={activeDownloadCount}
           onLogout={handleLogout}
         >

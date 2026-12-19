@@ -134,6 +134,9 @@ export function AniDetailDrawer({ ani, onClose, onUpdated }: AniDetailDrawerProp
       await api.refreshAni(ani)
       toast.success('已触发 RSS 刷新')
       queryClient.invalidateQueries({ queryKey: ['playList', ani.id] })
+      setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ['rssStatus'] })
+      }, 250)
       onUpdated()
     } finally {
       setBusy('')

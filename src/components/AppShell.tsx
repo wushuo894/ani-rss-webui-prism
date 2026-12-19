@@ -13,6 +13,14 @@ import {
 } from 'lucide-react'
 import type { NavTab } from './CommandPalette'
 import type { ThemeMode } from '@/lib/theme'
+import type { RssStatus } from '@/types/ani'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { HintTooltip } from '@/components/ui/tooltip'
 
 interface AppShellProps {
@@ -23,6 +31,7 @@ interface AppShellProps {
   onOpenCommand: () => void
   onRefreshAll: () => void
   refreshing: boolean
+  rssStatus?: RssStatus
   activeDownloadCount: number
   onLogout: () => void
   children: ReactNode
@@ -43,10 +52,16 @@ export function AppShell({
   onOpenCommand,
   onRefreshAll,
   refreshing,
+  rssStatus,
   activeDownloadCount,
   onLogout,
   children,
 }: AppShellProps) {
+  const isRssRunning = Boolean(rssStatus?.running)
+  const rssTotal = rssStatus?.total || 0
+  const rssCompleted = rssStatus?.completed || 0
+  const rssPercent = rssTotal > 0 ? Math.min(100, Math.round((rssCompleted / rssTotal) * 100)) : 0
+
   return (
     <div className="flex min-h-screen flex-col bg-[var(--prism-bg)] text-[var(--prism-text)]">
       {/* 顶部极简指挥栏 */}
@@ -114,17 +129,95 @@ export function AppShell({
               </kbd>
             </button>
 
-            <HintTooltip content="刷新全部订阅">
-              <button
-                type="button"
-                onClick={onRefreshAll}
-                disabled={refreshing}
-                aria-label="刷新全部订阅"
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface)] text-[var(--prism-muted)] transition hover:border-indigo-500/40 hover:text-[var(--prism-text)] disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-indigo-400' : ''}`} />
-              </button>
-            </HintTooltip>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="查看 RSS 刷新状态"
+                  className={`flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-xs font-medium transition ${
+                    isRssRunning
+                      ? 'border-indigo-500/45 bg-indigo-500/12 text-indigo-400 hover:bg-indigo-500/18'
+                      : 'border-[var(--prism-border)] bg-[var(--prism-surface)] text-[var(--prism-muted)] hover:border-indigo-500/40 hover:text-[var(--prism-text)]'
+                  }`}
+                >
+                  {isRssRunning ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-indigo-400" />
+                  ) : (
+                    <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.2)]" />
+                  )}
+                  <span className="hidden sm:inline">{isRssRunning ? '刷新中' : 'RSS 就绪'}</span>
+                  {isRssRunning && rssTotal > 0 && (
+                    <span className="font-mono text-[11px] font-semibold tabular-nums">
+                      {rssCompleted}/{rssTotal}
+                    </span>
+                  )}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={8} className="w-72 space-y-3 p-3.5">
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                        isRssRunning
+                          ? 'border-indigo-500/35 bg-indigo-500/15 text-indigo-400'
+                          : 'border-emerald-500/25 bg-emerald-500/12 text-emerald-400'
+                      }`}
+                    >
+                      <RefreshCw className={`h-4 w-4 ${isRssRunning ? 'animate-spin' : ''}`} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--prism-text)]">
+                        {isRssRunning ? '正在刷新订阅' : 'RSS 刷新状态'}
+                      </div>
+                      <div className="text-[11px] text-[var(--prism-muted)]">
+                        {isRssRunning ? '后台正在同步订阅源' : '当前无进行中的刷新任务'}
+                      </div>
+                    </div>
+                  </div>
+                  <Badge variant={isRssRunning ? 'primary' : 'success'} className="shrink-0 font-mono">
+                    {isRssRunning ? (rssTotal > 0 ? `${rssPercent}%` : '准备中') : '就绪'}
+                  </Badge>
+                </div>
+
+                {isRssRunning && (
+                  <div className="space-y-2 rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-2)]/65 p-2.5">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--prism-surface)]">
+                      <div
+                        className={`h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all duration-300 ${
+                          rssTotal <= 0 ? 'w-2/5 animate-pulse' : ''
+                        }`}
+                        style={rssTotal > 0 ? { width: `${rssPercent}%` } : undefined}
+                      />
+                    </div>
+                    {rssStatus?.currentTitle && (
+                      <div className="flex items-center gap-1.5 text-xs" title={rssStatus.currentTitle}>
+                        <span className="shrink-0 rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-400">
+                          检查中
+                        </span>
+                        <span className="truncate text-[var(--prism-text)]">{rssStatus.currentTitle}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-[11px] text-[var(--prism-muted)]">
+                      <span>刷新进度</span>
+                      <span className="font-mono font-semibold tabular-nums text-[var(--prism-text)]">
+                        {rssCompleted} / {rssTotal}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="w-full"
+                  disabled={refreshing || isRssRunning}
+                  onClick={onRefreshAll}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshing || isRssRunning ? 'animate-spin' : ''}`} />
+                  {isRssRunning ? '正在刷新订阅…' : '立即刷新全部'}
+                </Button>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             <HintTooltip content={theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'}>
               <button
@@ -149,6 +242,17 @@ export function AppShell({
             </HintTooltip>
           </div>
         </div>
+        {/* 刷新中顶栏底部贯穿细进度光条 */}
+        {isRssRunning && (
+          <div className="h-[2px] w-full overflow-hidden bg-indigo-500/15">
+            <div
+              className={`h-full bg-gradient-to-r from-indigo-500 via-violet-400 to-cyan-400 transition-all duration-300 ${
+                rssTotal <= 0 ? 'w-1/3 animate-pulse' : ''
+              }`}
+              style={rssTotal > 0 ? { width: `${rssPercent}%` } : undefined}
+            />
+          </div>
+        )}
       </header>
 
       {/* 移动端为底部导航和 Home 指示条一起预留空间。 */}
