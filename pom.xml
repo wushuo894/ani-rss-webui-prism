@@ -6,15 +6,15 @@
 
     <groupId>ani.rss</groupId>
     <artifactId>ani-rss-webui-prism</artifactId>
-    <version>1.0.8</version>
+    <version>1.0.9</version>
     <packaging>jar</packaging>
     <name>ani-rss-webui-prism</name>
     <description>ANI-RSS 第三方 WebUI 插件 · Prism</description>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <plugin.version>1.0.8</plugin.version>
-        <minVersion>4.0.7</minVersion>
+        <plugin.version>1.0.9</plugin.version>
+        <minVersion>4.1.3</minVersion>
         <node.version>v26.15.0</node.version>
         <pnpm.version>12.29.0</pnpm.version>
     </properties>
