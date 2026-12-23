@@ -62,6 +62,7 @@ import {
 } from '@/components/NotificationEditorDialog'
 import { ProxySettingsPanel } from '@/components/ProxySettingsPanel'
 import { DownloadSettingsPanel } from '@/components/DownloadSettingsPanel'
+import { PasskeySettingsCard } from '@/components/PasskeySettingsCard'
 import { PluginMarketPanel } from '@/components/PluginMarketPanel'
 
 export type SettingsSection =
@@ -1573,6 +1574,8 @@ export function SettingsPage({ initialSection = 'general' }: SettingsPageProps) 
                 />
               </Field>
             </SectionCard>
+
+            <PasskeySettingsCard />
 
             <SectionCard title="API 与日历订阅" desc="用于外部接口调用及在日历应用中订阅 ICS 追番日程">
               <div className="space-y-3">

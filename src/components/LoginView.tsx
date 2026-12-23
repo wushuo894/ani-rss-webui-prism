@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   Lock,
   Moon,
@@ -12,6 +13,11 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, setAuthToken } from '@/lib/api'
+import {
+  formatPasskeyError,
+  getPasskeyUnsupportedReason,
+  startPasskeyAuthentication,
+} from '@/lib/passkey'
 import type { ThemeMode } from '@/lib/theme'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -74,6 +80,50 @@ export function LoginView({ theme, onToggleTheme, onSuccess }: LoginViewProps) {
   const [remember, setRemember] = useState(initial.remember)
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [passkeyAvailable, setPasskeyAvailable] = useState(false)
+  const [passkeyLoading, setPasskeyLoading] = useState(false)
+
+  useEffect(() => {
+    if (getPasskeyUnsupportedReason()) return
+    let active = true
+    api.passkeyStatus()
+      .then((res) => {
+        if (active && res.data?.available && res.data?.hasPasskey) {
+          setPasskeyAvailable(true)
+        }
+      })
+      .catch(() => {
+        // 静默忽略，不影响常规账号密码登录
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handlePasskeyLogin = async () => {
+    setPasskeyLoading(true)
+    try {
+      const optRes = await api.passkeyLoginOptions()
+      const { challengeId, publicKey } = optRes.data
+      const assertion = await startPasskeyAuthentication(publicKey)
+      const verifyRes = await api.passkeyLoginVerify({
+        challengeId,
+        ...assertion,
+      })
+      if (verifyRes.data) {
+        setAuthToken(verifyRes.data)
+        toast.success('欢迎回来')
+        onSuccess()
+      }
+    } catch (err) {
+      // 后端 API 异常已由 api 层统一提示，仅处理浏览器 WebAuthn 异常
+      if (err instanceof Error && (err.name === 'PasskeyError' || err instanceof DOMException)) {
+        toast.error(formatPasskeyError(err))
+      }
+    } finally {
+      setPasskeyLoading(false)
+    }
+  }
 
   const handleRememberChange = (checked: boolean) => {
     setRemember(checked)
@@ -262,7 +312,7 @@ export function LoginView({ theme, onToggleTheme, onSuccess }: LoginViewProps) {
 
             <Button
               type="submit"
-              disabled={loading}
+              disabled={loading || passkeyLoading}
               className="group mt-2 h-11 w-full rounded-xl bg-gradient-to-r from-indigo-500 via-violet-500 to-indigo-500 bg-[length:200%_100%] text-sm font-medium text-white shadow-lg shadow-indigo-500/25 transition-all hover:bg-right hover:brightness-110"
             >
               {loading ? (
@@ -277,6 +327,35 @@ export function LoginView({ theme, onToggleTheme, onSuccess }: LoginViewProps) {
                 </>
               )}
             </Button>
+
+            {passkeyAvailable && (
+              <>
+                <div className="relative flex items-center py-0.5">
+                  <div className="flex-1 border-t border-[var(--prism-border)]/70" />
+                  <span className="px-2.5 text-[11px] text-[var(--prism-muted)]/75">或</span>
+                  <div className="flex-1 border-t border-[var(--prism-border)]/70" />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={loading || passkeyLoading}
+                  onClick={handlePasskeyLogin}
+                  className="h-11 w-full rounded-xl border-[var(--prism-border)] bg-[var(--prism-surface-2)]/65 text-sm font-medium"
+                >
+                  {passkeyLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      等待设备验证…
+                    </>
+                  ) : (
+                    <>
+                      <KeyRound className="h-4 w-4 text-indigo-400" />
+                      使用通行密钥登录
+                    </>
+                  )}
+                </Button>
+              </>
+            )}
           </form>
 
           {/* 底部轻量状态栏 */}

@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCw,
   Search,
+  Settings,
   Trash2,
   Upload,
   X,
@@ -19,10 +20,12 @@ import type { PluginInfo, PluginSource } from '@/types/ani'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { HintTooltip } from '@/components/ui/tooltip'
+import { PluginSourceDialog } from '@/components/PluginSourceDialog'
 
 interface PluginMarketPanelProps {
   pluginSource?: PluginSource
@@ -92,6 +95,8 @@ export function PluginMarketPanel({
   onRestart,
 }: PluginMarketPanelProps) {
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
+  const [sourceDialogOpen, setSourceDialogOpen] = useState(false)
+  const [thirdPartyInstallTarget, setThirdPartyInstallTarget] = useState<PluginInfo | null>(null)
   const [activeFilter, setActiveFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [sortMode, setSortMode] = useState<'default' | 'name'>(() => {
@@ -145,13 +150,13 @@ export function PluginMarketPanel({
         if (!(p.tags || []).includes(tag)) return false
       }
       if (!q) return true
-      return [p.name, p.description, p.author, p.id, p.filename]
+      return [p.name, p.description, p.author, p.id, p.filename, p.sourceName]
         .filter(Boolean)
         .some((text) => String(text).toLowerCase().includes(q))
     })
 
     // 已安装始终置顶，组内按默认源顺序或名称自然排序
-    return [...result].sort((a, b) => {
+    return result.sort((a, b) => {
       const aInstalled = Boolean(a.installed)
       const bInstalled = Boolean(b.installed)
       if (aInstalled !== bInstalled) return aInstalled ? -1 : 1
@@ -243,6 +248,15 @@ export function PluginMarketPanel({
               <Upload className="h-3.5 w-3.5" />
             )}
             上传插件
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={Boolean(pluginOp)}
+            onClick={() => setSourceDialogOpen(true)}
+          >
+            <Settings className="h-3.5 w-3.5" />
+            插件源
           </Button>
           <Button
             variant="outline"
@@ -479,10 +493,15 @@ export function PluginMarketPanel({
                   </p>
                 </div>
 
-                {/* 底部：类型 + 标签 | 卸载 + 安装/更新/重装 */}
+                {/* 底部：类型 + 来源 + 标签 | 卸载 + 安装/更新/重装 */}
                 <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[var(--prism-border)]/75 pt-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <Badge variant={meta.badgeVariant}>{meta.label}</Badge>
+                    {p.thirdParty && p.sourceName && (
+                      <Badge variant="warning" title={`来自第三方源：${p.sourceName}`}>
+                        {p.sourceName}
+                      </Badge>
+                    )}
                     {extraTags.map((tag) => (
                       <Badge key={tag} variant="muted">
                         {tag}
@@ -508,7 +527,13 @@ export function PluginMarketPanel({
                         variant={p.hasUpdate ? 'warning' : p.installed ? 'outline' : 'primary'}
                         size="xs"
                         disabled={Boolean(pluginOp) || p.compatible === false}
-                        onClick={() => onInstall(p)}
+                        onClick={() => {
+                          if (p.thirdParty && !p.installed) {
+                            setThirdPartyInstallTarget(p)
+                            return
+                          }
+                          onInstall(p)
+                        }}
                         className="rounded-full px-3"
                       >
                         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -522,6 +547,46 @@ export function PluginMarketPanel({
           })}
         </div>
       )}
+
+      <PluginSourceDialog
+        open={sourceDialogOpen}
+        onOpenChange={setSourceDialogOpen}
+        onSaved={onRefresh}
+      />
+
+      {/* 第三方插件首次安装安全确认弹窗 */}
+      <Dialog
+        open={Boolean(thirdPartyInstallTarget)}
+        onOpenChange={(v) => !v && setThirdPartyInstallTarget(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader title="安装第三方插件" onClose={() => setThirdPartyInstallTarget(null)} />
+          <div className="p-5 text-xs leading-relaxed text-[var(--prism-muted)]">
+            「<span className="font-medium text-[var(--prism-text)]">{thirdPartyInstallTarget?.name}</span>」
+            来自第三方插件源「
+            <span className="font-medium text-[var(--prism-text)]">
+              {thirdPartyInstallTarget?.sourceName || '第三方源'}
+            </span>
+            」。插件具有与 ANI-RSS 相同的系统权限，请确认信任该来源后再继续安装。
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setThirdPartyInstallTarget(null)}>
+              取消
+            </Button>
+            <Button
+              variant="warning"
+              size="sm"
+              onClick={() => {
+                const target = thirdPartyInstallTarget
+                setThirdPartyInstallTarget(null)
+                if (target) onInstall(target)
+              }}
+            >
+              确认安装
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

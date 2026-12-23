@@ -234,12 +234,45 @@ export interface PluginInfo {
   installedVersion?: string
   hasUpdate?: boolean
   compatible?: boolean
+  sourceName?: string
+  thirdParty?: boolean
 }
 
 export interface PluginSource {
   tags: string[]
   plugins: PluginInfo[]
   currentAniVersion?: string
+}
+
+export interface CustomPluginSource {
+  name: string
+  url: string
+  enabled: boolean
+}
+
+export interface PluginSources {
+  official: CustomPluginSource
+  custom: CustomPluginSource[]
+}
+
+export interface PasskeyStatus {
+  available: boolean
+  hasPasskey: boolean
+}
+
+export interface PasskeyItem {
+  id: string
+  name: string
+  rpId: string
+  transports?: string[]
+  backupState?: boolean
+  createdAt?: number
+  lastUsedAt?: number
+}
+
+export interface PasskeyOptionsResponse {
+  challengeId: string
+  publicKey: Record<string, unknown>
 }
 
 export interface LogItem {

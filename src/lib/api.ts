@@ -7,15 +7,20 @@ import type {
   AppConfig,
   AppUpdateInfo,
   BgmMeInfo,
+  CustomPluginSource,
   DownloadPluginMeta,
   EmbyViewItem,
   JvmInfo,
   ListAniResponse,
   LogItem,
   NotificationItem,
+  PasskeyItem,
+  PasskeyOptionsResponse,
+  PasskeyStatus,
   PlayItem,
   PluginInfo,
   PluginSource,
+  PluginSources,
   PreviewAniItem,
   PreviewAniResponse,
   RssSourceData,
@@ -369,6 +374,9 @@ export const api = {
   clearCache: () => request<void>('api/clearCache', 'POST'),
   updateApp: () => request<void>('api/update', 'POST'),
   plugins: (refresh = false) => request<PluginSource>(`api/plugins?refresh=${refresh}`, 'POST'),
+  pluginSources: () => request<PluginSources>('api/plugins/sources', 'POST'),
+  savePluginSources: (sources: CustomPluginSource[]) =>
+    request<void>('api/plugins/sources/save', 'POST', sources),
   installPlugin: (plugin: PluginInfo) => request<void>('api/plugins/install', 'POST', plugin),
   updateAllPlugins: () => request<string[]>('api/plugins/updateAll', 'POST'),
   deletePlugin: (filename: string) =>
@@ -390,6 +398,21 @@ export const api = {
     toast.error(res.message || '上传插件失败')
     throw new Error(res.message || `HTTP ${res.code}`)
   },
+
+  // Passkey 通行密钥
+  passkeyStatus: () => request<PasskeyStatus>('api/passkey/status', 'POST', undefined, { silent: true }),
+  passkeyLoginOptions: () => request<PasskeyOptionsResponse>('api/passkey/login/options', 'POST'),
+  passkeyLoginVerify: (payload: Record<string, unknown>) =>
+    request<string>('api/passkey/login/verify', 'POST', payload),
+  passkeyList: () => request<PasskeyItem[]>('api/passkey/list', 'POST'),
+  passkeyRegisterOptions: () => request<PasskeyOptionsResponse>('api/passkey/register/options', 'POST'),
+  passkeyRegisterVerify: (payload: Record<string, unknown>) =>
+    request<PasskeyItem>('api/passkey/register/verify', 'POST', payload),
+  passkeyRename: (id: string, name: string) =>
+    request<void>('api/passkey/rename', 'POST', { id, name }),
+  passkeyDelete: (id: string) =>
+    request<void>('api/passkey/delete', 'POST', { id }),
+
   logs: () => request<LogItem[]>('api/logs', 'POST'),
   clearLogs: () => request<void>('api/clearLogs', 'POST'),
 }
