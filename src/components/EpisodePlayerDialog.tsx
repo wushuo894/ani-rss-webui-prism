@@ -44,7 +44,10 @@ export function EpisodePlayerDialog({
 
   const externalPlayers = useMemo(() => {
     if (!episode || !src) return []
+    const epLabel = episode.title || episode.name
+    const playTitle = aniTitle && epLabel && epLabel !== aniTitle ? `${aniTitle} · ${epLabel}` : epLabel || aniTitle
     return [
+      { name: 'AniKino', href: `anikino://play?url=${encodeURIComponent(src)}&title=${encodeURIComponent(playTitle)}` },
       { name: 'PotPlayer', href: `potplayer://${src}` },
       { name: 'IINA', href: `iina://weblink?url=${encodeURIComponent(src)}` },
       { name: 'VLC', href: `vlc://${src}` },
@@ -52,7 +55,7 @@ export function EpisodePlayerDialog({
       { name: 'Infuse', href: `infuse://x-callback-url/play?url=${encodeURIComponent(src)}` },
       { name: '弹弹Play', href: `ddplay:${encodeURIComponent(src)}|filePath=${episode.name}` },
     ]
-  }, [episode, src])
+  }, [aniTitle, episode, src])
 
   const handleSkipOp = () => {
     if (!videoRef.current) return
